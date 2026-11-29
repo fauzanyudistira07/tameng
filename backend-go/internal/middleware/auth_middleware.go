@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -9,6 +10,16 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+func shouldUseSecureCookie(c *gin.Context, cfg *config.Config) bool {
+	if cfg != nil && cfg.SessionCookieSecure {
+		return true
+	}
+	if c.Request != nil && c.Request.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+}
 
 func AuthRequired(authService *services.AuthService, cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -40,6 +51,13 @@ func AuthRequired(authService *services.AuthService, cfg *config.Config) gin.Han
 
 		user, err := authService.GetUserBySession(c.Request.Context(), sessionToken)
 		if err != nil || user == nil {
+			if errors.Is(err, services.ErrAccountInactive) || errors.Is(err, services.ErrAccountLocked) {
+				secure := shouldUseSecureCookie(c, cfg)
+				c.SetCookie(cfg.SessionCookieName, "", -1, "/", "", secure, true)
+				c.JSON(http.StatusUnauthorized, gin.H{"message": err.Error()})
+				c.Abort()
+				return
+			}
 			c.JSON(http.StatusUnauthorized, gin.H{"message": "Unauthenticated."})
 			c.Abort()
 			return

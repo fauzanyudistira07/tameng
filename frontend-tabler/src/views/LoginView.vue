@@ -68,7 +68,7 @@ async function handleSubmit() {
   isLoading.value = true
   try {
     await loginUser(email.value.trim(), password.value, rememberMe.value)
-    const user = await loadUser(true)
+    const user = await loadUser()
     const role = user?.role?.name || ''
     if (role === 'developer' || role === 'viewer') {
       router.replace({ name: 'workspace' })

@@ -1,5 +1,5 @@
-import { ref, computed, onMounted } from 'vue'
-import { apiFetch, ensureAuthenticated, logoutUser } from '../services/api'
+import { ref, computed } from 'vue'
+import { apiFetch, checkAuth, getCachedAuthUser, setCachedAuthUser, logoutUser } from '../services/api'
 
 export interface UserRole {
   id?: number
@@ -59,6 +59,20 @@ export interface UpdateProfilePayload {
 const currentUser = ref<User | null>(null)
 const isLoadingUser = ref(false)
 const isProfileModalOpen = ref(false)
+let loadUserPromise: Promise<User | null> | null = null
+
+function applyUser(user: User | null) {
+  currentUser.value = user
+  setCachedAuthUser(user)
+  if (user?.preference?.theme) {
+    const savedTheme = localStorage.getItem('tamengTheme')
+    if (!savedTheme) {
+      import('./useTheme').then(({ useTheme }) => {
+        useTheme().initTheme(user.preference!.theme!)
+      })
+    }
+  }
+}
 
 export function useAuth() {
   function openProfileModal() {
@@ -69,34 +83,47 @@ export function useAuth() {
     isProfileModalOpen.value = false
   }
 
-  async function loadUser(force = false) {
+  async function loadUser(force = false): Promise<User | null> {
     if (currentUser.value && !force) return currentUser.value
-    isLoadingUser.value = true
-    try {
-      const isAuthed = await ensureAuthenticated()
-      if (!isAuthed) {
-        currentUser.value = null
-        return null
+
+    // Reuse user payload already fetched by checkAuth() or loginUser() to avoid duplicate GET /api/user calls
+    if (!force) {
+      const cached = getCachedAuthUser<User>()
+      if (cached) {
+        applyUser(cached)
+        return currentUser.value
       }
-      const data = await apiFetch('/api/user')
-      if (data?.user) {
-        currentUser.value = data.user
-        if (data.user.preference?.theme) {
-          const savedTheme = localStorage.getItem('tamengTheme')
-          if (!savedTheme) {
-            import('./useTheme').then(({ useTheme }) => {
-              useTheme().initTheme(data.user.preference.theme)
-            })
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('[useAuth] Error loading user:', err)
-      currentUser.value = null
-    } finally {
-      isLoadingUser.value = false
     }
-    return currentUser.value
+
+    if (loadUserPromise) return loadUserPromise
+
+    isLoadingUser.value = true
+    loadUserPromise = (async () => {
+      try {
+        const isAuthed = await checkAuth()
+        if (!isAuthed) {
+          applyUser(null)
+          return null
+        }
+        const cached = getCachedAuthUser<User>()
+        if (cached) {
+          applyUser(cached)
+          return currentUser.value
+        }
+        const data = await apiFetch('/api/user')
+        applyUser(data?.user ?? null)
+        return currentUser.value
+      } catch (err) {
+        console.warn('[useAuth] Error loading user:', err)
+        applyUser(null)
+        return null
+      } finally {
+        isLoadingUser.value = false
+        loadUserPromise = null
+      }
+    })()
+
+    return loadUserPromise
   }
 
   async function updateProfile(payload: UpdateProfilePayload) {
@@ -146,17 +173,13 @@ export function useAuth() {
     })
 
     if (res?.user) {
-      currentUser.value = {
+      applyUser({
         ...currentUser.value,
         ...res.user
-      }
+      } as User)
     }
     return currentUser.value
   }
-
-  onMounted(() => {
-    loadUser()
-  })
 
   const userInitials = computed(() => {
     const name = currentUser.value?.name || 'TAMENG'
@@ -238,7 +261,7 @@ export function useAuth() {
     } catch {
       // ignore
     }
-    currentUser.value = null
+    applyUser(null)
     try {
       localStorage.removeItem('tameng_soc_dashboard_cache_v3')
       localStorage.removeItem('tameng_soc_dashboard_cache_v2')

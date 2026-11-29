@@ -7,9 +7,21 @@ function getCookie(name: string): string | null {
 
 let authPromise: Promise<boolean> | null = null
 let isAuthenticated = false
+let cachedAuthUser: any | null = null
 
 export function getIsAuthenticated(): boolean {
   return isAuthenticated
+}
+
+export function getCachedAuthUser<T = any>(): T | null {
+  return cachedAuthUser as T | null
+}
+
+export function setCachedAuthUser(user: any | null): void {
+  cachedAuthUser = user
+  if (!user) {
+    isAuthenticated = false
+  }
 }
 
 export async function checkAuth(): Promise<boolean> {
@@ -25,9 +37,17 @@ export async function checkAuth(): Promise<boolean> {
         cache: 'no-store',
         credentials: 'include'
       })
-      isAuthenticated = res.ok
-      return res.ok
+      if (res.ok) {
+        const data = await res.json().catch(() => null)
+        cachedAuthUser = data?.user ?? null
+        isAuthenticated = true
+        return true
+      }
+      cachedAuthUser = null
+      isAuthenticated = false
+      return false
     } catch {
+      cachedAuthUser = null
       isAuthenticated = false
       return false
     } finally {
@@ -38,7 +58,7 @@ export async function checkAuth(): Promise<boolean> {
   return authPromise
 }
 
-export async function loginUser(email: string, password: string, remember: boolean = false): Promise<boolean> {
+export async function loginUser(email: string, password: string, remember: boolean = false): Promise<any> {
   // 1. Fetch CSRF cookie
   await fetch('/sanctum/csrf-cookie', { credentials: 'include' })
   const xsrf = getCookie('XSRF-TOKEN')
@@ -63,6 +83,8 @@ export async function loginUser(email: string, password: string, remember: boole
     throw new Error(errData?.message || 'Email atau kata sandi tidak valid.')
   }
 
+  const data = await res.json().catch(() => null)
+  cachedAuthUser = data?.user ?? null
   isAuthenticated = true
   try {
     sessionStorage.removeItem('tameng_logged_out')
@@ -74,7 +96,7 @@ export async function loginUser(email: string, password: string, remember: boole
     localStorage.removeItem('tameng_remember_email')
     localStorage.removeItem('tameng_remember_me')
   }
-  return true
+  return cachedAuthUser ?? true
 }
 
 export async function requestPasswordReset(email: string): Promise<{ message: string; email: string; reset_code?: string }> {
@@ -137,6 +159,7 @@ export async function logoutUser(): Promise<void> {
     console.warn('[TAMENG API] Logout error:', err)
   } finally {
     isAuthenticated = false
+    cachedAuthUser = null
     authPromise = null
     try {
       localStorage.removeItem('tameng_soc_dashboard_cache_v3')
@@ -181,6 +204,7 @@ export async function apiFetch<T = any>(endpoint: string, options: TamengRequest
   // If 401, session has expired or user is unauthenticated
   if (res.status === 401) {
     isAuthenticated = false
+    cachedAuthUser = null
     if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
       window.location.replace('/login')
     }

@@ -13,7 +13,7 @@ import ModalProfile from './components/modals/ModalProfile.vue'
 
 const route = useRoute()
 const { initTheme } = useTheme()
-const { currentUser } = useAuth()
+const { currentUser, loadUser } = useAuth()
 
 async function enforcePostLogoutSessionGuard(event?: PageTransitionEvent) {
   if (typeof window === 'undefined') return
@@ -28,6 +28,8 @@ async function enforcePostLogoutSessionGuard(event?: PageTransitionEvent) {
     const stillAuthed = await checkAuth()
     if (!stillAuthed) {
       window.location.replace('/login')
+    } else {
+      await loadUser()
     }
   }
 }

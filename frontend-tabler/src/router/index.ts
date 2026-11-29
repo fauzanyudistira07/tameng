@@ -167,6 +167,14 @@ const router = createRouter({
 
 router.beforeEach(async (to, from, next) => {
   const loggedOutFlag = typeof window !== 'undefined' && sessionStorage.getItem('tameng_logged_out') === '1'
+
+  // Right after explicit logout, show /login immediately without firing an unnecessary 401 GET /api/user
+  if (to.name === 'login' && loggedOutFlag) {
+    const { currentUser } = useAuth()
+    currentUser.value = null
+    return next()
+  }
+
   const isAuthed = (!loggedOutFlag && getIsAuthenticated()) ? true : await checkAuth()
 
   if (to.name === 'login') {

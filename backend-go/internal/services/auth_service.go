@@ -132,8 +132,12 @@ func (s *AuthService) Login(ctx context.Context, email, password string, remembe
 
 	s.db.WithContext(ctx).Model(&user).Updates(updateFields)
 
-	// 5. Generate secure session token and store in Redis
-	sessionToken := uuid.New().String()
+	// 5. Generate cryptographically secure 256-bit session token and store in Redis
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return nil, "", 0, fmt.Errorf("failed to generate secure session token: %w", err)
+	}
+	sessionToken := hex.EncodeToString(tokenBytes)
 	redisKey := fmt.Sprintf("session:%s", sessionToken)
 	if err := s.redis.Set(ctx, redisKey, strconv.FormatUint(uint64(user.ID), 10), ttl).Err(); err != nil {
 		return nil, "", 0, fmt.Errorf("failed to save session in redis: %w", err)
@@ -308,7 +312,7 @@ func (s *AuthService) ResetPassword(ctx context.Context, email, code, newPasswor
 	return nil
 }
 
-// GetUserBySession retrieves the user for a given session token.
+// GetUserBySession retrieves the user for a given session token and re-validates account status & lockout.
 func (s *AuthService) GetUserBySession(ctx context.Context, sessionToken string) (*models.User, error) {
 	if sessionToken == "" {
 		return nil, errors.New("empty session token")
@@ -332,6 +336,16 @@ func (s *AuthService) GetUserBySession(ctx context.Context, sessionToken string)
 		Preload("Preference").
 		First(&user, userID).Error; err != nil {
 		return nil, err
+	}
+
+	// Re-validate account status & lockout on active sessions so disabled/locked users lose access immediately
+	if user.Status != "active" {
+		_ = s.redis.Del(ctx, redisKey).Err()
+		return nil, ErrAccountInactive
+	}
+	if user.LockedUntil != nil && user.LockedUntil.After(time.Now()) {
+		_ = s.redis.Del(ctx, redisKey).Err()
+		return nil, ErrAccountLocked
 	}
 
 	return &user, nil

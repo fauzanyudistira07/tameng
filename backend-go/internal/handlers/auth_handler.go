@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"strings"
 
 	"tameng-backend-go/internal/config"
 	"tameng-backend-go/internal/models"
@@ -22,6 +23,18 @@ func NewAuthHandler(authService *services.AuthService, cfg *config.Config) *Auth
 		authService: authService,
 		cfg:         cfg,
 	}
+}
+
+// shouldUseSecureCookie returns true when configured via SESSION_COOKIE_SECURE / HTTPS APP_URL
+// or when the incoming request arrived over TLS / an HTTPS reverse proxy.
+func (h *AuthHandler) shouldUseSecureCookie(c *gin.Context) bool {
+	if h.cfg.SessionCookieSecure {
+		return true
+	}
+	if c.Request != nil && c.Request.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 }
 
 type LoginRequest struct {
@@ -46,9 +59,10 @@ func (h *AuthHandler) CsrfCookie(c *gin.Context) {
 	bytes := make([]byte, 20)
 	rand.Read(bytes)
 	token := hex.EncodeToString(bytes)
+	secure := h.shouldUseSecureCookie(c)
 
 	// Set XSRF-TOKEN cookie readable by client JS
-	c.SetCookie("XSRF-TOKEN", token, 7200, "/", "", false, false)
+	c.SetCookie("XSRF-TOKEN", token, 7200, "/", "", secure, false)
 	c.Status(http.StatusNoContent)
 }
 
@@ -86,20 +100,21 @@ func (h *AuthHandler) Login(c *gin.Context) {
 
 	// Set Session Cookie
 	maxAge := int(ttl.Seconds())
+	secure := h.shouldUseSecureCookie(c)
 	c.SetCookie(
 		h.cfg.SessionCookieName,
 		sessionToken,
 		maxAge,
 		"/",
 		"",
-		false, // Set to true if HTTPS in production
-		true,  // HttpOnly
+		secure,
+		true, // HttpOnly
 	)
 
 	// Set XSRF-TOKEN
 	xsrfBytes := make([]byte, 20)
 	rand.Read(xsrfBytes)
-	c.SetCookie("XSRF-TOKEN", hex.EncodeToString(xsrfBytes), maxAge, "/", "", false, false)
+	c.SetCookie("XSRF-TOKEN", hex.EncodeToString(xsrfBytes), maxAge, "/", "", secure, false)
 
 	c.JSON(http.StatusOK, gin.H{
 		"user": formatUserResponse(user),
@@ -177,11 +192,12 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 	h.authService.Logout(c.Request.Context(), tokenStr, user, c.ClientIP(), c.Request.UserAgent())
 
 	// Clear session cookie and prevent caching
+	secure := h.shouldUseSecureCookie(c)
 	c.Header("Cache-Control", "no-store, no-cache, must-revalidate, private, max-age=0")
 	c.Header("Pragma", "no-cache")
 	c.Header("Expires", "0")
-	c.SetCookie(h.cfg.SessionCookieName, "", -1, "/", "", false, true)
-	c.SetCookie("XSRF-TOKEN", "", -1, "/", "", false, false)
+	c.SetCookie(h.cfg.SessionCookieName, "", -1, "/", "", secure, true)
+	c.SetCookie("XSRF-TOKEN", "", -1, "/", "", secure, false)
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "Berhasil keluar dari sesi.",
