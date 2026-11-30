@@ -90,33 +90,102 @@ func (r *Runner) pollAndProcess() {
 	}
 }
 
-func getEngineContainerImage(engineKey string) string {
-	switch strings.ToLower(engineKey) {
+func getEngineContainerImage(engineKey string, cfg *config.Config) string {
+	key := strings.ToLower(strings.TrimSpace(engineKey))
+	if key == "dependency-check" {
+		key = "dependency_check"
+	}
+	if cfg != nil {
+		if img := cfg.GetEngineImage(key); img != "" {
+			return img
+		}
+	}
+	switch key {
 	case "semgrep":
 		return "semgrep/semgrep:1.74.0"
+	case "codeql":
+		return "mcr.microsoft.com/cstsectools/codeql-container:latest"
+	case "sonarqube":
+		return "sonarsource/sonar-scanner-cli:latest"
 	case "gitleaks":
 		return "zricethezav/gitleaks:v8.28.0"
+	case "trufflehog":
+		return "trufflesecurity/trufflehog:3.68.0"
 	case "trivy":
 		return "aquasec/trivy:latest"
 	case "osv":
 		return "ghcr.io/google/osv-scanner:latest"
+	case "dependency_check":
+		return "owasp/dependency-check:9.0.9"
 	case "syft":
-		return "anchore/syft:latest"
+		return "anchore/syft:v0.105.0"
+	case "grype":
+		return "anchore/grype:v0.74.0"
 	case "hadolint":
 		return "hadolint/hadolint:v2.12.0"
 	case "checkov":
 		return "bridgecrew/checkov:3.2.35"
-	case "grype":
-		return "anchore/grype:v0.74.0"
+	case "kubescape":
+		return "quay.io/kubescape/kubescape:latest"
 	case "zap":
-		return "zaproxy/zap-stable:latest"
+		return "ghcr.io/zaproxy/zaproxy:stable"
 	case "nuclei":
 		return "projectdiscovery/nuclei:v3.1.8"
+	case "nikto":
+		return "frapsoft/nikto:latest"
+	case "wapiti":
+		return "wapiti/wapiti:3.1.8"
+	case "wuppiefuzz":
+		return "secsys/wuppiefuzz:latest"
+	case "mobsf":
+		return "opensecurity/mobsfscan:latest"
 	case "testssl":
-		return "drwetter/testssl.sh:latest"
+		return "drwetter/testssl.sh:3.0"
 	default:
-		return fmt.Sprintf("tameng-engine-%s:latest", strings.ToLower(engineKey))
+		return fmt.Sprintf("tameng-engine-%s:latest", key)
 	}
+}
+
+func (r *Runner) resolveEngineImage(engineKey string) string {
+	key := strings.ToLower(strings.TrimSpace(engineKey))
+	if key == "dependency-check" {
+		key = "dependency_check"
+	}
+	if r.db != nil {
+		var eng models.SecurityEngine
+		if err := r.db.Select("container_image").Where("code = ?", key).First(&eng).Error; err == nil && eng.ContainerImage != "" {
+			return eng.ContainerImage
+		}
+	}
+	return getEngineContainerImage(key, r.cfg)
+}
+
+func (r *Runner) dockerBinary() string {
+	if r.cfg != nil && r.cfg.DockerBinary != "" {
+		return r.cfg.DockerBinary
+	}
+	return "docker"
+}
+
+func (r *Runner) workspaceRoot() string {
+	if r.cfg != nil && r.cfg.RepositoryWorkspaceRoot != "" {
+		return strings.TrimRight(r.cfg.RepositoryWorkspaceRoot, "/")
+	}
+	return "/data/repository-workspaces"
+}
+
+func (r *Runner) engineOutputRoot() string {
+	if r.cfg != nil && r.cfg.EngineOutputRoot != "" {
+		return strings.TrimRight(r.cfg.EngineOutputRoot, "/")
+	}
+	return "/tmp/tameng-scan"
+}
+
+func (r *Runner) engineRulesRoot() string {
+	if r.cfg != nil && r.cfg.EngineRulesRoot != "" {
+		return strings.TrimRight(r.cfg.EngineRulesRoot, "/")
+	}
+	return "/opt/tameng/tameng/backend-go/rules"
 }
 
 func (r *Runner) processJob(jobID uint64) {
@@ -166,15 +235,16 @@ func (r *Runner) processJob(jobID uint64) {
 			}
 		}
 
-		// Fallback to convention /data/repository-workspaces/<id>-<name>
+		// Fallback to configured repository workspace root
 		if workspacePath == "" || !dirExists(workspacePath) {
+			wsRoot := r.workspaceRoot()
 			safeName := sanitizeDir(job.Repository.Name)
-			candidate := fmt.Sprintf("/data/repository-workspaces/%d-%s", job.Repository.ID, safeName)
+			candidate := fmt.Sprintf("%s/%d-%s", wsRoot, job.Repository.ID, safeName)
 			if dirExists(candidate) {
 				workspacePath = candidate
 			} else {
-				// Search for any matching folder in /data/repository-workspaces
-				matches, _ := filepath.Glob(fmt.Sprintf("/data/repository-workspaces/*%s*", safeName))
+				// Search for any matching folder in workspace root
+				matches, _ := filepath.Glob(fmt.Sprintf("%s/*%s*", wsRoot, safeName))
 				if len(matches) > 0 {
 					workspacePath = matches[0]
 				} else {
@@ -299,7 +369,7 @@ func (r *Runner) processJob(jobID uint64) {
 
 		runStart := time.Now()
 		cmdSpecBytes, _ := json.Marshal(map[string]interface{}{
-			"container_image": getEngineContainerImage(engineKey),
+			"container_image": r.resolveEngineImage(engineKey),
 			"engine_key":      engineKey,
 		})
 		cmdSpecStr := string(cmdSpecBytes)
@@ -322,7 +392,7 @@ func (r *Runner) processJob(jobID uint64) {
 		job.EnginePlan = string(planStartBytes)
 		r.db.Save(&job)
 
-		outDir := fmt.Sprintf("/tmp/tameng-scan/%d/%s", job.ID, engineKey)
+		outDir := fmt.Sprintf("%s/%d/%s", r.engineOutputRoot(), job.ID, engineKey)
 		_ = os.MkdirAll(outDir, 0777)
 
 		exitCode, outputData, runErr := r.executeDockerEngine(engineKey, workspacePath, outDir, &job)
@@ -343,7 +413,7 @@ func (r *Runner) processJob(jobID uint64) {
 
 			// Cloudflare Dual-Agent Cross-Verification for SAST/Secret code engines
 			// Refutes static-scanner false positives and annotates Confirmed vs Needs Validation
-			if r.aiScanner != nil && workspacePath != "" && (engineKey == "semgrep" || engineKey == "gitleaks") && len(findings) > 0 {
+			if r.aiScanner != nil && workspacePath != "" && (engineKey == "semgrep" || engineKey == "gitleaks" || engineKey == "trufflehog") && len(findings) > 0 {
 				findings = r.aiScanner.VerifyExternalFindings(workspacePath, engineKey, findings)
 			}
 
@@ -463,40 +533,136 @@ func (r *Runner) processJob(jobID uint64) {
 }
 
 func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, job *models.ScanJob) (int, []byte, error) {
+	key := strings.ToLower(strings.TrimSpace(engineKey))
+	if key == "dependency-check" {
+		key = "dependency_check"
+	}
+
+	if r.cfg != nil && !r.cfg.EnableRealEngines {
+		return 0, []byte(`{}`), nil
+	}
+
 	timeout := 4 * time.Minute
-	switch engineKey {
-	case "zap", "nuclei", "testssl":
-		timeout = 8 * time.Minute
+	if r.cfg != nil && r.cfg.EngineTimeoutSeconds > 0 {
+		timeout = time.Duration(r.cfg.EngineTimeoutSeconds) * time.Second
+	}
+	switch key {
+	case "zap", "nuclei", "testssl", "wapiti", "wuppiefuzz", "codeql", "dependency_check", "mobsf":
+		if timeout < 8*time.Minute {
+			timeout = 8 * time.Minute
+		}
 	case "grype":
-		timeout = 2 * time.Minute
+		if timeout > 3*time.Minute {
+			timeout = 3 * time.Minute
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	dockerBin := r.dockerBinary()
+	image := r.resolveEngineImage(key)
 	var cmd *exec.Cmd
 	reportFile := filepath.Join(outDir, "report.json")
+	validExitCodes := map[int]bool{0: true, 1: true}
 
-	switch engineKey {
+	resolveTargetURL := func(fallback string) string {
+		if job.Target != nil {
+			if job.Target.BaseURL != nil && *job.Target.BaseURL != "" {
+				u := *job.Target.BaseURL
+				if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+					u = "https://" + u
+				}
+				return u
+			}
+			if job.Target.Hostname != nil && *job.Target.Hostname != "" {
+				u := *job.Target.Hostname
+				if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+					u = "https://" + u
+				}
+				return u
+			}
+		}
+		return fallback
+	}
+
+	switch key {
 	case "semgrep":
 		if workspacePath == "" || !dirExists(workspacePath) {
 			return 1, nil, fmt.Errorf("workspace directory tidak ditemukan untuk SAST semgrep")
 		}
-		cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
+		validExitCodes = map[int]bool{0: true, 1: true, 2: true, 3: true}
+		semgrepArgs := []string{
+			"run", "--rm",
 			"--cpus=2.0", "-m=2048m",
 			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
 			"-v", fmt.Sprintf("%s:/out:rw", outDir),
-			"semgrep/semgrep:1.74.0",
+		}
+		semgrepRulesDir := filepath.Join(r.engineRulesRoot(), "semgrep")
+		hasCustomRules := dirExists(semgrepRulesDir)
+		if hasCustomRules {
+			semgrepArgs = append(semgrepArgs, "-v", fmt.Sprintf("%s:/rules:ro", semgrepRulesDir))
+		}
+		semgrepArgs = append(semgrepArgs,
+			image,
 			"semgrep", "scan",
 			"--config=p/default",
 			"--config=p/security-audit",
 			"--config=p/owasp-top-ten",
 			"--config=p/cwe-top-25",
 			"--config=p/secrets",
+		)
+		if hasCustomRules {
+			semgrepArgs = append(semgrepArgs, "--config=/rules")
+		}
+		semgrepArgs = append(semgrepArgs,
 			"--exclude=vendor",
 			"--exclude=node_modules",
 			"--exclude=.git",
+			"--exclude=dist",
+			"--exclude=build",
 			"--metrics=off",
+			"--disable-version-check",
 			"--json", "-o", "/out/report.json", "/src",
+		)
+		cmd = exec.CommandContext(ctx, dockerBin, semgrepArgs...)
+
+	case "codeql":
+		if workspacePath == "" || !dirExists(workspacePath) {
+			return 1, nil, fmt.Errorf("workspace directory tidak ditemukan untuk codeql")
+		}
+		reportFile = filepath.Join(outDir, "codeql-report.sarif")
+		validExitCodes = map[int]bool{0: true, 1: true, 2: true, 3: true}
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--cpus=1.5", "-m=2048m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"codeql", "database", "analyze",
+			"--format=sarif-latest",
+			"--output=/out/codeql-report.sarif",
+			"--threads=2",
+			"/src",
+		)
+
+	case "sonarqube":
+		if workspacePath == "" || !dirExists(workspacePath) {
+			return 1, nil, fmt.Errorf("workspace directory tidak ditemukan untuk sonarqube")
+		}
+		reportFile = filepath.Join(outDir, "sonar-report.json")
+		validExitCodes = map[int]bool{0: true, 1: true, 2: true}
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--cpus=1.5", "-m=1536m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"sonar-scanner",
+			"-Dsonar.projectKey=secsys-scan",
+			"-Dsonar.sources=/src",
+			"-Dsonar.working.directory=/out/.scannerwork",
+			"-Dsonar.scanner.dumpToFile=/out/sonar-report.json",
+			"-Dsonar.exclusions=**/vendor/**,**/node_modules/**,**/.git/**",
 		)
 
 	case "gitleaks":
@@ -508,13 +674,31 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 			"--net=none", "--cpus=1.5", "-m=2048m",
 			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
 			"-v", fmt.Sprintf("%s:/out:rw", outDir),
-			"zricethezav/gitleaks:v8.28.0",
+			image,
 			"detect", "--source=/src", "--report-format=json", "--report-path=/out/report.json",
 		}
 		if !hasGit {
 			args = append(args, "--no-git")
 		}
-		cmd = exec.CommandContext(ctx, "docker", args...)
+		cmd = exec.CommandContext(ctx, dockerBin, args...)
+
+	case "trufflehog":
+		if workspacePath == "" || !dirExists(workspacePath) {
+			return 1, nil, fmt.Errorf("workspace directory tidak ditemukan untuk trufflehog")
+		}
+		// TruffleHog exits 183 when verified/unverified secrets are detected and writes JSONL to stdout
+		validExitCodes = map[int]bool{0: true, 1: true, 183: true}
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--net=none", "--cpus=1.0", "-m=1024m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"filesystem", "/src",
+			"--json",
+			"--no-verification",
+			"--exclude-paths=/src/vendor,/src/node_modules,/src/.git,/src/dist,/src/build",
+		)
 
 	case "trivy":
 		cacheDir := "/var/cache/tameng/trivy"
@@ -529,7 +713,7 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 				"-v", fmt.Sprintf("%s:/root/.cache/", cacheDir),
 				"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
 				"-v", fmt.Sprintf("%s:/out:rw", outDir),
-				"aquasec/trivy:latest",
+				image,
 				"fs", "--scanners", "vuln,misconfig,secret",
 				"--severity", "CRITICAL,HIGH,MEDIUM,LOW",
 			}
@@ -540,7 +724,7 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 				trivyArgs = append(trivyArgs, "--skip-policy-update")
 			}
 			trivyArgs = append(trivyArgs, "--format", "json", "-o", "/out/report.json", "/src")
-			cmd = exec.CommandContext(ctx, "docker", trivyArgs...)
+			cmd = exec.CommandContext(ctx, dockerBin, trivyArgs...)
 		} else if job.Target != nil && job.Target.Type == "container" {
 			imageTag := "alpine:latest"
 			if job.Target.BaseURL != nil && *job.Target.BaseURL != "" {
@@ -551,7 +735,7 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 				"-v", "/var/run/docker.sock:/var/run/docker.sock",
 				"-v", fmt.Sprintf("%s:/root/.cache/", cacheDir),
 				"-v", fmt.Sprintf("%s:/out:rw", outDir),
-				"aquasec/trivy:latest",
+				image,
 				"image", "--scanners", "vuln,misconfig,secret",
 				"--severity", "CRITICAL,HIGH,MEDIUM,LOW",
 			}
@@ -562,62 +746,75 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 				trivyArgs = append(trivyArgs, "--skip-policy-update")
 			}
 			trivyArgs = append(trivyArgs, "--format", "json", "-o", "/out/report.json", imageTag)
-			cmd = exec.CommandContext(ctx, "docker", trivyArgs...)
+			cmd = exec.CommandContext(ctx, dockerBin, trivyArgs...)
 		} else {
 			return 1, nil, fmt.Errorf("target tidak valid untuk trivy scan")
 		}
 
-	case "nuclei":
-		targetURL := "http://localhost"
-		if job.Target != nil && job.Target.BaseURL != nil && *job.Target.BaseURL != "" {
-			targetURL = *job.Target.BaseURL
-		}
-		reportFile = filepath.Join(outDir, "report.jsonl")
-		cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
-			"--cpus=1.5", "-m=2048m",
-			"-v", fmt.Sprintf("%s:/out:rw", outDir),
-			"projectdiscovery/nuclei:v3.1.8",
-			"-u", targetURL,
-			"-tags", "cve,misconfig,vuln,exposure,panel,tech,ssl,token",
-			"-jsonl", "-o", "/out/report.jsonl", "-silent",
-		)
-
-	case "nikto":
-		targetURL := "localhost"
-		if job.Target != nil && job.Target.BaseURL != nil && *job.Target.BaseURL != "" {
-			targetURL = *job.Target.BaseURL
-		}
-		cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
-			"--cpus=1.5", "-m=2048m",
-			"-v", fmt.Sprintf("%s:/out:rw", outDir),
-			"frapsoft/nikto:latest",
-			"-h", targetURL, "-Format", "json", "-o", "/out/report.json",
-		)
-
 	case "osv":
 		if workspacePath != "" && dirExists(workspacePath) {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
 				"--cpus=1.5", "-m=2048m",
 				"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
 				"-v", fmt.Sprintf("%s:/out:rw", outDir),
-				"ghcr.io/google/osv-scanner:latest",
+				image,
 				"--format", "json", "--output", "/out/report.json", "--recursive", "/src",
 			)
 		} else {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm", "alpine:latest", "echo", "OSV scan complete")
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm", "alpine:latest", "echo", "OSV scan complete")
 		}
+
+	case "dependency_check":
+		if workspacePath == "" || !dirExists(workspacePath) {
+			return 1, nil, fmt.Errorf("workspace directory tidak ditemukan untuk OWASP Dependency-Check")
+		}
+		reportFile = filepath.Join(outDir, "dependency-check-report.json")
+		validExitCodes = map[int]bool{0: true, 1: true, 14: true}
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--cpus=2.0", "-m=3072m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"--scan", "/src",
+			"--format", "JSON",
+			"--out", "/out/dependency-check-report.json",
+			"--project", "secsys-scan",
+			"--noupdate",
+			"--disableAssembly",
+			"--disableCentral",
+		)
 
 	case "syft":
 		if workspacePath != "" && dirExists(workspacePath) {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
 				"--net=none", "--cpus=1.5", "-m=2048m",
 				"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
 				"-v", fmt.Sprintf("%s:/out:rw", outDir),
-				"anchore/syft:latest",
+				image,
 				"dir:/src", "-o", "json", "--file", "/out/report.json",
 			)
 		} else {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm", "alpine:latest", "echo", "Syft scan complete")
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm", "alpine:latest", "echo", "Syft scan complete")
+		}
+
+	case "grype":
+		cacheDir := "/var/cache/tameng/grype"
+		_ = os.MkdirAll(cacheDir, 0777)
+		if workspacePath != "" && dirExists(workspacePath) {
+			grypeArgs := []string{
+				"run", "--rm",
+				"--cpus=1.5", "-m=2048m",
+				"-e", "GRYPE_DB_CACHE_DIR=/root/.cache/grype",
+				"-v", fmt.Sprintf("%s:/root/.cache/grype", cacheDir),
+				"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
+				"-v", fmt.Sprintf("%s:/out:rw", outDir),
+				image,
+				"dir:/src", "-o", "json", "--file", "/out/report.json",
+			}
+			cmd = exec.CommandContext(ctx, dockerBin, grypeArgs...)
+		} else {
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm", "alpine:latest", "echo", "Grype scan complete")
 		}
 
 	case "hadolint":
@@ -632,42 +829,23 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 			}
 		}
 		if hasDockerfile {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
 				"--net=none", "--cpus=1.0", "-m=1024m",
 				"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
-				"hadolint/hadolint:v2.12.0",
+				image,
 				"hadolint", "-f", "json", dockerfilePath,
 			)
 		} else {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm", "alpine:latest", "echo", "[]")
-		}
-
-	case "grype":
-		cacheDir := "/var/cache/tameng/grype"
-		_ = os.MkdirAll(cacheDir, 0777)
-		if workspacePath != "" && dirExists(workspacePath) {
-			grypeArgs := []string{
-				"run", "--rm",
-				"--cpus=1.5", "-m=2048m",
-				"-e", "GRYPE_DB_CACHE_DIR=/root/.cache/grype",
-				"-v", fmt.Sprintf("%s:/root/.cache/grype", cacheDir),
-				"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
-				"-v", fmt.Sprintf("%s:/out:rw", outDir),
-				"anchore/grype:v0.74.0",
-				"dir:/src", "-o", "json", "--file", "/out/report.json",
-			}
-			cmd = exec.CommandContext(ctx, "docker", grypeArgs...)
-		} else {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm", "alpine:latest", "echo", "Grype scan complete")
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm", "alpine:latest", "echo", "[]")
 		}
 
 	case "checkov":
 		if workspacePath != "" && dirExists(workspacePath) {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
 				"--cpus=1.5", "-m=2048m",
 				"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
 				"-v", fmt.Sprintf("%s:/out:rw", outDir),
-				"bridgecrew/checkov:3.2.35",
+				image,
 				"-d", "/src",
 				"--skip-path", "/src/vendor",
 				"--skip-path", "/src/node_modules",
@@ -676,36 +854,127 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 				"--soft-fail",
 			)
 		} else {
-			cmd = exec.CommandContext(ctx, "docker", "run", "--rm", "alpine:latest", "echo", "Checkov scan complete")
+			cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm", "alpine:latest", "echo", "Checkov scan complete")
 		}
+
+	case "kubescape":
+		if workspacePath == "" || !dirExists(workspacePath) {
+			return 1, nil, fmt.Errorf("workspace directory tidak ditemukan untuk kubescape")
+		}
+		reportFile = filepath.Join(outDir, "kubescape-report.json")
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--cpus=2.0", "-m=2048m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"scan", "/src",
+			"--format", "json",
+			"--output", "/out/kubescape-report.json",
+			"--view", "control",
+		)
+
+	case "mobsf":
+		if workspacePath == "" || !dirExists(workspacePath) {
+			return 1, nil, fmt.Errorf("workspace directory tidak ditemukan untuk MobSF")
+		}
+		reportFile = filepath.Join(outDir, "mobsf-report.json")
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--net=none", "--cpus=2.0", "-m=2048m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/src:ro", workspacePath),
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"--json", "-o", "/out/mobsf-report.json", "--no-fail", "/src",
+		)
+
+	case "nuclei":
+		targetURL := resolveTargetURL("http://localhost")
+		reportFile = filepath.Join(outDir, "report.jsonl")
+		nucleiArgs := []string{
+			"run", "--rm",
+			"--cpus=1.5", "-m=2048m",
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+		}
+		nucleiRulesDir := filepath.Join(r.engineRulesRoot(), "nuclei")
+		hasCustomTemplates := dirExists(nucleiRulesDir)
+		if hasCustomTemplates {
+			nucleiArgs = append(nucleiArgs, "-v", fmt.Sprintf("%s:/root/custom-templates:ro", nucleiRulesDir))
+		}
+		nucleiArgs = append(nucleiArgs, image, "-u", targetURL)
+		if hasCustomTemplates {
+			nucleiArgs = append(nucleiArgs, "-t", "/root/custom-templates")
+		}
+		nucleiArgs = append(nucleiArgs,
+			"-tags", "cve,cve2026,misconfig,vuln,exposure,panel,tech,ssl,token",
+			"-jsonl", "-o", "/out/report.jsonl", "-silent",
+		)
+		cmd = exec.CommandContext(ctx, dockerBin, nucleiArgs...)
+
+	case "nikto":
+		targetURL := resolveTargetURL("http://localhost")
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--cpus=1.5", "-m=2048m",
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"-h", targetURL, "-Format", "json", "-o", "/out/report.json",
+		)
+
+	case "wapiti":
+		targetURL := resolveTargetURL("http://localhost")
+		reportFile = filepath.Join(outDir, "wapiti-report.json")
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--cpus=2.0", "-m=2048m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"-u", targetURL,
+			"-f", "json",
+			"-o", "/out/wapiti-report.json",
+			"--flush-session",
+			"--scope", "folder",
+			"--max-scan-time", "180",
+		)
+
+	case "wuppiefuzz":
+		targetURL := resolveTargetURL("http://localhost")
+		reportFile = filepath.Join(outDir, "wuppiefuzz-report.json")
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
+			"--cpus=2.0", "-m=2048m",
+			"--security-opt=no-new-privileges",
+			"-v", fmt.Sprintf("%s:/out:rw", outDir),
+			image,
+			"--target", targetURL,
+			"--output", "/out/wuppiefuzz-report.json",
+			"--timeout", "180",
+		)
 
 	case "testssl":
 		targetURL := "localhost"
 		if job.Target != nil && job.Target.BaseURL != nil && *job.Target.BaseURL != "" {
 			targetURL = *job.Target.BaseURL
+		} else if job.Target != nil && job.Target.Hostname != nil && *job.Target.Hostname != "" {
+			targetURL = *job.Target.Hostname
 		}
-		cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
 			"--cpus=1.5", "-m=2048m",
 			"-v", fmt.Sprintf("%s:/out:rw", outDir),
-			"drwetter/testssl.sh:latest",
+			image,
 			"--jsonfile", "/out/report.json", "--fast", targetURL,
 		)
 
 	case "zap":
-		targetURL := "http://localhost"
-		if job.Target != nil && job.Target.BaseURL != nil && *job.Target.BaseURL != "" {
-			targetURL = *job.Target.BaseURL
-		}
-		cmd = exec.CommandContext(ctx, "docker", "run", "--rm",
+		targetURL := resolveTargetURL("http://localhost")
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
 			"--cpus=1.5", "-m=2048m",
 			"-v", fmt.Sprintf("%s:/zap/wrk/:rw", outDir),
-			"zaproxy/zap-stable:latest",
+			image,
 			"zap-baseline.py", "-t", targetURL, "-J", "report.json",
 		)
 
 	default:
 		// Generic execution for custom/other engines
-		cmd = exec.CommandContext(ctx, "docker", "run", "--rm", "alpine:latest", "echo", fmt.Sprintf("TAMENG scan complete for %s", engineKey))
+		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm", "alpine:latest", "echo", fmt.Sprintf("TAMENG scan complete for %s", key))
 	}
 
 	output, err := cmd.CombinedOutput()
@@ -719,8 +988,8 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 		return exitCode, data, nil
 	}
 
-	// Security scanners often exit with code 1 when findings are present (not fatal engine crash)
-	if exitCode == 0 || exitCode == 1 {
+	// Security scanners often exit with non-zero codes (1, 2, 3, 14, 183) when findings are present
+	if validExitCodes[exitCode] {
 		return exitCode, output, nil
 	}
 
@@ -732,17 +1001,27 @@ func (r *Runner) parseFindings(engineKey string, data []byte) []NormalizedFindin
 		return nil
 	}
 
-	switch engineKey {
+	switch strings.ToLower(strings.TrimSpace(engineKey)) {
 	case "semgrep":
 		return ParseSemgrepOutput(data)
+	case "codeql":
+		return ParseCodeqlOutput(data)
+	case "sonarqube":
+		return ParseSonarQubeOutput(data)
 	case "gitleaks":
 		return ParseGitleaksOutput(data)
+	case "trufflehog":
+		return ParseTrufflehogOutput(data)
 	case "trivy":
 		return ParseTrivyOutput(data)
 	case "osv":
 		return ParseOsvOutput(data)
+	case "dependency_check", "dependency-check":
+		return ParseDependencyCheckOutput(data)
 	case "checkov":
 		return ParseCheckovOutput(data)
+	case "kubescape":
+		return ParseKubescapeOutput(data)
 	case "hadolint":
 		return ParseHadolintOutput(data)
 	case "grype":
@@ -751,6 +1030,12 @@ func (r *Runner) parseFindings(engineKey string, data []byte) []NormalizedFindin
 		return ParseNucleiOutput(data)
 	case "nikto":
 		return ParseNiktoOutput(data)
+	case "wapiti":
+		return ParseWapitiOutput(data)
+	case "wuppiefuzz":
+		return ParseWuppieFuzzOutput(data)
+	case "mobsf":
+		return ParseMobSFOutput(data)
 	case "testssl":
 		return ParseTestsslOutput(data)
 	case "zap":

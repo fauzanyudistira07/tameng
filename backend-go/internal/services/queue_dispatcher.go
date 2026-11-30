@@ -2,7 +2,6 @@ package services
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,31 +22,19 @@ func (JobRecord) TableName() string {
 	return "jobs"
 }
 
-// DispatchRunScanJob enqueues a scan execution into the MySQL jobs table
-// so that the background scan worker runner processes it immediately.
+// DispatchRunScanJob records a native Go scan queue entry for audit/observability.
+// The native Go scanner worker (internal/scanner/scanner_runner.go) picks up queued scan_jobs directly.
 func DispatchRunScanJob(db *gorm.DB, scanJobID uint64, userID uint64) error {
 	nowUnix := uint32(time.Now().Unix())
 	jobUUID := uuid.New().String()
 
-	phpCommand := fmt.Sprintf(`O:19:"App\Jobs\RunScanJob":3:{s:9:"scanJobId";i:%d;s:6:"userId";i:%d;s:11:"afterCommit";b:1;}`, scanJobID, userID)
-
 	payloadMap := map[string]interface{}{
-		"uuid":          jobUUID,
-		"displayName":   "App\\Jobs\\RunScanJob",
-		"job":           "Illuminate\\Queue\\CallQueuedHandler@call",
-		"maxTries":      1,
-		"maxExceptions": nil,
-		"failOnTimeout": false,
-		"backoff":       nil,
-		"timeout":       1800,
-		"retryUntil":    nil,
-		"data": map[string]interface{}{
-			"commandName": "App\\Jobs\\RunScanJob",
-			"command":     phpCommand,
-			"batchId":     nil,
-		},
-		"createdAt": nowUnix,
-		"delay":     nil,
+		"uuid":        jobUUID,
+		"worker":      "tameng-backend-go",
+		"job":         "scanner.RunScanJob",
+		"scan_job_id": scanJobID,
+		"user_id":     userID,
+		"created_at":  nowUnix,
 	}
 
 	payloadBytes, err := json.Marshal(payloadMap)
@@ -56,7 +43,7 @@ func DispatchRunScanJob(db *gorm.DB, scanJobID uint64, userID uint64) error {
 	}
 
 	job := JobRecord{
-		Queue:       "default",
+		Queue:       "go-scanner",
 		Payload:     string(payloadBytes),
 		Attempts:    0,
 		ReservedAt:  nil,
@@ -66,4 +53,3 @@ func DispatchRunScanJob(db *gorm.DB, scanJobID uint64, userID uint64) error {
 
 	return db.Create(&job).Error
 }
-

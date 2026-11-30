@@ -1,4 +1,4 @@
-# Root .gitignore for SecSys / TAMENG Monorepo
+# Root .gitignore for TAMENG (Go Backend + Vue/Tabler Frontend)
 
 # Environment files
 *.env
@@ -6,32 +6,19 @@
 *.env.production
 *.env.local
 .env
-backend/.env
-backend/.env.backup
-backend/.env.production
+backend-go/.env
+backend-go/.env.backup
+backend-go/.env.production
 
 # Dependencies
-vendor/
-backend/vendor/
 node_modules/
 frontend/node_modules/
+frontend-tabler/node_modules/
 
 # Frontend builds
 frontend/dist/
 frontend/.vite/
-
-# Backend Storage & Temporary Files
-backend/storage/app/private/
-backend/storage/app/public/
-backend/storage/framework/cache/*
-backend/storage/framework/sessions/*
-backend/storage/framework/views/*
-backend/storage/framework/testing/*
-backend/storage/logs/*
-!backend/storage/framework/cache/.gitignore
-!backend/storage/framework/sessions/.gitignore
-!backend/storage/framework/views/.gitignore
-!backend/storage/logs/.gitignore
+frontend-tabler/.vite/
 
 # Golang Binaries & Build artifacts
 backend-go/bin/

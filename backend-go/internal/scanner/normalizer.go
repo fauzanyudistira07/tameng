@@ -915,3 +915,805 @@ func ParseZapOutput(data []byte) []NormalizedFinding {
 	return results
 }
 
+
+// ParseCodeqlOutput parses GitHub CodeQL SARIF JSON output.
+func ParseCodeqlOutput(data []byte) []NormalizedFinding {
+	var sarif struct {
+		Runs []struct {
+			Tool struct {
+				Driver struct {
+					Rules []struct {
+						ID               string `json:"id"`
+						ShortDescription struct {
+							Text string `json:"text"`
+						} `json:"shortDescription"`
+						DefaultConfiguration struct {
+							Level string `json:"level"`
+						} `json:"defaultConfiguration"`
+						Properties struct {
+							Tags []string `json:"tags"`
+						} `json:"properties"`
+					} `json:"rules"`
+				} `json:"driver"`
+			} `json:"tool"`
+			Results []struct {
+				RuleID  string `json:"ruleId"`
+				Level   string `json:"level"`
+				Message struct {
+					Text string `json:"text"`
+				} `json:"message"`
+				Locations []struct {
+					PhysicalLocation struct {
+						ArtifactLocation struct {
+							URI string `json:"uri"`
+						} `json:"artifactLocation"`
+						Region struct {
+							StartLine int `json:"startLine"`
+							EndLine   int `json:"endLine"`
+						} `json:"region"`
+					} `json:"physicalLocation"`
+				} `json:"locations"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+
+	if err := json.Unmarshal(data, &sarif); err != nil {
+		return nil
+	}
+
+	var results []NormalizedFinding
+	for _, run := range sarif.Runs {
+		ruleTitle := map[string]string{}
+		ruleLevel := map[string]string{}
+		ruleCWE := map[string]string{}
+		for _, rule := range run.Tool.Driver.Rules {
+			if rule.ShortDescription.Text != "" {
+				ruleTitle[rule.ID] = rule.ShortDescription.Text
+			}
+			if rule.DefaultConfiguration.Level != "" {
+				ruleLevel[rule.ID] = rule.DefaultConfiguration.Level
+			}
+			for _, tag := range rule.Properties.Tags {
+				lower := strings.ToLower(tag)
+				if strings.HasPrefix(lower, "external/cwe/cwe-") {
+					ruleCWE[rule.ID] = strings.ToUpper(strings.TrimPrefix(lower, "external/cwe/"))
+					break
+				}
+			}
+		}
+
+		for _, res := range run.Results {
+			ruleID := res.RuleID
+			if ruleID == "" {
+				ruleID = "codeql.finding"
+			}
+			level := res.Level
+			if level == "" {
+				level = ruleLevel[ruleID]
+			}
+			sev := "medium"
+			switch strings.ToLower(level) {
+			case "error":
+				sev = "high"
+			case "warning":
+				sev = "medium"
+			case "note":
+				sev = "low"
+			default:
+				sev = "informational"
+			}
+
+			filePath := ""
+			var lineStart, lineEnd uint32
+			if len(res.Locations) > 0 {
+				loc := res.Locations[0].PhysicalLocation
+				filePath = strings.TrimPrefix(loc.ArtifactLocation.URI, "/src/")
+				if loc.Region.StartLine > 0 {
+					lineStart = uint32(loc.Region.StartLine)
+				}
+				if loc.Region.EndLine > 0 {
+					lineEnd = uint32(loc.Region.EndLine)
+				} else {
+					lineEnd = lineStart
+				}
+			}
+
+			title := ruleTitle[ruleID]
+			if title == "" {
+				title = ruleID
+			}
+			cwe := ruleCWE[ruleID]
+			if cwe == "" {
+				cwe = "CWE-79"
+			}
+			msg := res.Message.Text
+			if msg == "" {
+				msg = "CodeQL detected vulnerability"
+			}
+			evidence := msg
+			if filePath != "" {
+				evidence = fmt.Sprintf("%s in %s:%d", msg, filePath, lineStart)
+			}
+
+			results = append(results, NormalizedFinding{
+				RuleID:     ruleID,
+				Title:      title,
+				Severity:   sev,
+				Confidence: 0.85,
+				AssetType:  "repository",
+				FilePath:   filePath,
+				LineStart:  lineStart,
+				LineEnd:    lineEnd,
+				CWE:        cwe,
+				OWASP:      "A03:2021-Injection",
+				Evidence:   evidence,
+			})
+		}
+	}
+	return results
+}
+
+// ParseSonarQubeOutput parses SonarQube Scanner JSON issues/hotspots output.
+func ParseSonarQubeOutput(data []byte) []NormalizedFinding {
+	type SonarIssue struct {
+		Rule                     string `json:"rule"`
+		SecurityCategory         string `json:"securityCategory"`
+		Component                string `json:"component"`
+		File                     string `json:"file"`
+		Message                  string `json:"message"`
+		Severity                 string `json:"severity"`
+		VulnerabilityProbability string `json:"vulnerabilityProbability"`
+		Line                     int    `json:"line"`
+		CWE                      string `json:"cwe"`
+		TextRange                struct {
+			StartLine int `json:"startLine"`
+			EndLine   int `json:"endLine"`
+		} `json:"textRange"`
+	}
+	var parsed struct {
+		Issues   []SonarIssue `json:"issues"`
+		Hotspots []SonarIssue `json:"hotspots"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil
+	}
+
+	items := parsed.Issues
+	if len(items) == 0 {
+		items = parsed.Hotspots
+	}
+
+	var results []NormalizedFinding
+	for _, issue := range items {
+		comp := issue.Component
+		if comp == "" {
+			comp = issue.File
+		}
+		filePath := strings.TrimLeft(strings.NewReplacer("/src", "", "/repo", "", "secsys-scan:", "").Replace(comp), "/\\")
+
+		rawSev := issue.Severity
+		if rawSev == "" {
+			rawSev = issue.VulnerabilityProbability
+		}
+		sev := "medium"
+		switch strings.ToUpper(rawSev) {
+		case "BLOCKER", "CRITICAL":
+			sev = "critical"
+		case "MAJOR", "HIGH":
+			sev = "high"
+		case "MINOR", "MEDIUM":
+			sev = "medium"
+		case "INFO", "LOW":
+			sev = "low"
+		default:
+			sev = "informational"
+		}
+
+		ruleID := issue.Rule
+		if ruleID == "" {
+			ruleID = issue.SecurityCategory
+		}
+		if ruleID == "" {
+			ruleID = "sonarqube.issue"
+		}
+		title := issue.Message
+		if title == "" {
+			title = ruleID
+		}
+		lineStart := issue.Line
+		if lineStart == 0 {
+			lineStart = issue.TextRange.StartLine
+		}
+		lineEnd := issue.TextRange.EndLine
+		if lineEnd == 0 {
+			lineEnd = lineStart
+		}
+		cwe := issue.CWE
+		if cwe == "" {
+			cwe = "CWE-710"
+		}
+		evidence := title
+		if filePath != "" {
+			evidence = fmt.Sprintf("%s in %s", title, filePath)
+		}
+
+		results = append(results, NormalizedFinding{
+			RuleID:     ruleID,
+			Title:      title,
+			Severity:   sev,
+			Confidence: 0.80,
+			AssetType:  "repository",
+			FilePath:   filePath,
+			LineStart:  uint32(lineStart),
+			LineEnd:    uint32(lineEnd),
+			CWE:        cwe,
+			OWASP:      "A05:2021-Security Misconfiguration",
+			Evidence:   evidence,
+		})
+	}
+	return results
+}
+
+// ParseTrufflehogOutput parses TruffleHog v3 JSONL output with secret redaction.
+func ParseTrufflehogOutput(data []byte) []NormalizedFinding {
+	var results []NormalizedFinding
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 || line[0] != '{' {
+			continue
+		}
+
+		var item struct {
+			DetectorName string `json:"DetectorName"`
+			Verified     bool   `json:"Verified"`
+			Raw          string `json:"Raw"`
+			DecoderName  string `json:"DecoderName"`
+			SourceMeta   struct {
+				Data struct {
+					Filesystem struct {
+						File string `json:"file"`
+						Line int    `json:"line"`
+					} `json:"Filesystem"`
+					Git struct {
+						File string `json:"file"`
+						Line int    `json:"line"`
+					} `json:"Git"`
+				} `json:"Data"`
+			} `json:"SourceMetadata"`
+		}
+
+		if err := json.Unmarshal(line, &item); err != nil {
+			continue
+		}
+		if item.DetectorName == "" && item.Raw == "" && item.SourceMeta.Data.Filesystem.File == "" && item.SourceMeta.Data.Git.File == "" {
+			continue
+		}
+
+		detector := item.DetectorName
+		if detector == "" {
+			detector = "Secret"
+		}
+		filePath := item.SourceMeta.Data.Filesystem.File
+		lineNum := item.SourceMeta.Data.Filesystem.Line
+		if filePath == "" {
+			filePath = item.SourceMeta.Data.Git.File
+			lineNum = item.SourceMeta.Data.Git.Line
+		}
+		filePath = strings.TrimLeft(strings.NewReplacer("/src", "", "/repo", "").Replace(filePath), "/\\")
+
+		masked := "******"
+		if len(item.Raw) > 6 {
+			masked = item.Raw[:3] + "***" + item.Raw[len(item.Raw)-3:]
+		}
+
+		sev := "high"
+		conf := 0.85
+		if item.Verified {
+			sev = "critical"
+			conf = 0.95
+		}
+
+		evidence := fmt.Sprintf("Exposed %s token detected: %s", detector, masked)
+		if filePath != "" {
+			evidence += fmt.Sprintf(" in %s", filePath)
+		}
+
+		results = append(results, NormalizedFinding{
+			RuleID:     "trufflehog." + strings.ToLower(detector),
+			Title:      fmt.Sprintf("TruffleHog detected %s credential", detector),
+			Severity:   sev,
+			Confidence: conf,
+			AssetType:  "repository",
+			FilePath:   filePath,
+			LineStart:  uint32(lineNum),
+			LineEnd:    uint32(lineNum),
+			CWE:        "CWE-798",
+			OWASP:      "A07:2021-Identification and Authentication Failures",
+			Evidence:   evidence,
+		})
+	}
+	return results
+}
+
+// ParseDependencyCheckOutput parses OWASP Dependency-Check JSON output.
+func ParseDependencyCheckOutput(data []byte) []NormalizedFinding {
+	var parsed struct {
+		Dependencies []struct {
+			FileName        string `json:"fileName"`
+			FilePath        string `json:"filePath"`
+			Vulnerabilities []struct {
+				Name        string   `json:"name"`
+				Severity    string   `json:"severity"`
+				Description string   `json:"description"`
+				CWEs        []string `json:"cwes"`
+				CVSSv3      struct {
+					BaseScore float64 `json:"baseScore"`
+				} `json:"cvssv3"`
+				CVSSv2 struct {
+					Score float64 `json:"score"`
+				} `json:"cvssv2"`
+			} `json:"vulnerabilities"`
+		} `json:"dependencies"`
+	}
+
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil
+	}
+
+	var results []NormalizedFinding
+	for _, dep := range parsed.Dependencies {
+		depName := dep.FileName
+		if depName == "" {
+			depName = dep.FilePath
+		}
+		if depName == "" {
+			depName = "dependency"
+		}
+		depPath := strings.TrimLeft(strings.NewReplacer("/src", "", "/repo", "").Replace(dep.FilePath), "/\\")
+		if depPath == "" {
+			depPath = depName
+		}
+
+		for _, vuln := range dep.Vulnerabilities {
+			cveName := vuln.Name
+			if cveName == "" {
+				cveName = "CVE-UNKNOWN"
+			}
+			sev := "medium"
+			switch strings.ToUpper(vuln.Severity) {
+			case "CRITICAL":
+				sev = "critical"
+			case "HIGH":
+				sev = "high"
+			case "MEDIUM", "MODERATE":
+				sev = "medium"
+			case "LOW":
+				sev = "low"
+			}
+
+			score := vuln.CVSSv3.BaseScore
+			if score == 0 {
+				score = vuln.CVSSv2.Score
+			}
+			cwe := "CWE-1395"
+			if len(vuln.CWEs) > 0 && vuln.CWEs[0] != "" {
+				cwe = vuln.CWEs[0]
+			}
+			desc := vuln.Description
+			if desc == "" {
+				desc = "Known dependency vulnerability."
+			}
+			if len(desc) > 900 {
+				desc = desc[:900] + "..."
+			}
+
+			results = append(results, NormalizedFinding{
+				RuleID:     cveName,
+				Title:      fmt.Sprintf("OWASP DC: %s in %s", cveName, depName),
+				Severity:   sev,
+				Confidence: 0.85,
+				AssetType:  "repository",
+				FilePath:   depPath,
+				CVE:        cveName,
+				CVSS:       score,
+				CWE:        cwe,
+				OWASP:      "A06:2021-Vulnerable and Outdated Components",
+				Evidence:   fmt.Sprintf("%s (%s)", desc, depName),
+			})
+		}
+	}
+	return results
+}
+
+// ParseKubescapeOutput parses ARMO Kubescape JSON controls output.
+func ParseKubescapeOutput(data []byte) []NormalizedFinding {
+	type KSControl struct {
+		ID               string  `json:"id"`
+		ControlID        string  `json:"controlID"`
+		Name             string  `json:"name"`
+		Status           string  `json:"status"`
+		ComplianceStatus string  `json:"complianceStatus"`
+		BaseScore        float64 `json:"baseScore"`
+		Score            float64 `json:"score"`
+		Description      string  `json:"description"`
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil
+	}
+
+	var controls []KSControl
+	if cBytes, ok := raw["controls"]; ok {
+		var list []KSControl
+		if err := json.Unmarshal(cBytes, &list); err == nil {
+			controls = list
+		} else {
+			var byID map[string]KSControl
+			if err := json.Unmarshal(cBytes, &byID); err == nil {
+				for _, c := range byID {
+					controls = append(controls, c)
+				}
+			}
+		}
+	} else if rBytes, ok := raw["results"]; ok {
+		_ = json.Unmarshal(rBytes, &controls)
+	}
+
+	var results []NormalizedFinding
+	for _, ctrl := range controls {
+		status := strings.ToLower(ctrl.Status)
+		if status == "" {
+			status = strings.ToLower(ctrl.ComplianceStatus)
+		}
+		if status == "passed" || status == "action_required_none" {
+			continue
+		}
+
+		ctrlID := ctrl.ID
+		if ctrlID == "" {
+			ctrlID = ctrl.ControlID
+		}
+		if ctrlID == "" {
+			ctrlID = "kubescape.misconfig"
+		}
+		name := ctrl.Name
+		if name == "" {
+			name = ctrlID
+		}
+		score := ctrl.BaseScore
+		if score == 0 {
+			score = ctrl.Score
+		}
+		if score == 0 {
+			score = 5.0
+		}
+		sev := "low"
+		if score >= 8.0 {
+			sev = "high"
+		} else if score >= 4.0 {
+			sev = "medium"
+		}
+		desc := ctrl.Description
+		if desc == "" {
+			desc = "Kubernetes security posture issue"
+		}
+
+		results = append(results, NormalizedFinding{
+			RuleID:     ctrlID,
+			Title:      fmt.Sprintf("Kubescape: %s", name),
+			Severity:   sev,
+			Confidence: 0.85,
+			AssetType:  "repository",
+			FilePath:   "k8s/manifest.yaml",
+			CWE:        "CWE-1008",
+			OWASP:      "A05:2021-Security Misconfiguration",
+			Evidence:   fmt.Sprintf("%s - %s", name, desc),
+		})
+	}
+	return results
+}
+
+// ParseWapitiOutput parses Wapiti JSON vulnerabilities and anomalies output.
+func ParseWapitiOutput(data []byte) []NormalizedFinding {
+	type WapitiItem struct {
+		Method    string `json:"method"`
+		Path      string `json:"path"`
+		Parameter string `json:"parameter"`
+		Info      string `json:"info"`
+	}
+	var parsed struct {
+		Vulnerabilities map[string][]WapitiItem `json:"vulnerabilities"`
+		Anomalies       map[string][]WapitiItem `json:"anomalies"`
+	}
+
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil
+	}
+
+	slug := func(s string) string {
+		s = strings.ToLower(strings.TrimSpace(s))
+		s = strings.NewReplacer(" ", "-", "/", "-", "_", "-").Replace(s)
+		return s
+	}
+
+	catSeverity := func(cat string) string {
+		c := strings.ToLower(cat)
+		switch {
+		case strings.Contains(c, "sql") || strings.Contains(c, "command") || strings.Contains(c, "rce") || strings.Contains(c, "ssrf"):
+			return "critical"
+		case strings.Contains(c, "xss") || strings.Contains(c, "csrf") || strings.Contains(c, "file_inclusion") || strings.Contains(c, "upload"):
+			return "high"
+		case strings.Contains(c, "redirect") || strings.Contains(c, "crlf") || strings.Contains(c, "xxe"):
+			return "medium"
+		default:
+			return "low"
+		}
+	}
+
+	catCWE := func(cat string) string {
+		c := strings.ToLower(cat)
+		switch {
+		case strings.Contains(c, "sql"):
+			return "CWE-89"
+		case strings.Contains(c, "xss"):
+			return "CWE-79"
+		case strings.Contains(c, "ssrf"):
+			return "CWE-918"
+		case strings.Contains(c, "csrf"):
+			return "CWE-352"
+		case strings.Contains(c, "crlf"):
+			return "CWE-113"
+		default:
+			return "CWE-20"
+		}
+	}
+
+	var results []NormalizedFinding
+	for category, items := range parsed.Vulnerabilities {
+		for _, item := range items {
+			method := item.Method
+			if method == "" {
+				method = "GET"
+			}
+			path := item.Path
+			if path == "" {
+				path = "/"
+			}
+			title := fmt.Sprintf("Wapiti: %s", category)
+			if item.Parameter != "" {
+				title += fmt.Sprintf(" in parameter '%s'", item.Parameter)
+			}
+			evidence := fmt.Sprintf("%s identified at %s %s", category, method, path)
+			if item.Parameter != "" {
+				evidence += fmt.Sprintf(" (Parameter: %s)", item.Parameter)
+			}
+
+			results = append(results, NormalizedFinding{
+				RuleID:     "wapiti." + slug(category),
+				Title:      title,
+				Severity:   catSeverity(category),
+				Confidence: 0.85,
+				AssetType:  "web_target",
+				Endpoint:   path,
+				HTTPMethod: method,
+				CWE:        catCWE(category),
+				OWASP:      "A03:2021-Injection",
+				Evidence:   evidence,
+			})
+		}
+	}
+
+	for category, items := range parsed.Anomalies {
+		for _, item := range items {
+			method := item.Method
+			if method == "" {
+				method = "GET"
+			}
+			path := item.Path
+			if path == "" {
+				path = "/"
+			}
+			evidence := item.Info
+			if evidence == "" {
+				evidence = fmt.Sprintf("Anomaly detected in %s", category)
+			}
+			results = append(results, NormalizedFinding{
+				RuleID:     "wapiti.anomaly." + slug(category),
+				Title:      fmt.Sprintf("Wapiti Anomaly: %s", category),
+				Severity:   "low",
+				Confidence: 0.70,
+				AssetType:  "web_target",
+				Endpoint:   path,
+				HTTPMethod: method,
+				CWE:        "CWE-200",
+				OWASP:      "A05:2021-Security Misconfiguration",
+				Evidence:   evidence,
+			})
+		}
+	}
+	return results
+}
+
+// ParseWuppieFuzzOutput parses WuppieFuzz REST API fuzzer JSON output.
+func ParseWuppieFuzzOutput(data []byte) []NormalizedFinding {
+	type FuzzItem struct {
+		Method         string `json:"method"`
+		HTTPMethod     string `json:"http_method"`
+		Endpoint       string `json:"endpoint"`
+		Path           string `json:"path"`
+		Type           string `json:"type"`
+		AnomalyType    string `json:"anomaly_type"`
+		StatusCode     int    `json:"status_code"`
+		ResponseStatus int    `json:"response_status"`
+	}
+	var parsed struct {
+		Findings  []FuzzItem `json:"findings"`
+		Anomalies []FuzzItem `json:"anomalies"`
+		Results   []FuzzItem `json:"results"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil
+	}
+
+	items := parsed.Findings
+	if len(items) == 0 {
+		items = parsed.Anomalies
+	}
+	if len(items) == 0 {
+		items = parsed.Results
+	}
+
+	var results []NormalizedFinding
+	for _, item := range items {
+		method := item.Method
+		if method == "" {
+			method = item.HTTPMethod
+		}
+		if method == "" {
+			method = "POST"
+		}
+		endpoint := item.Endpoint
+		if endpoint == "" {
+			endpoint = item.Path
+		}
+		if endpoint == "" {
+			endpoint = "/api"
+		}
+		ftype := item.Type
+		if ftype == "" {
+			ftype = item.AnomalyType
+		}
+		if ftype == "" {
+			ftype = "API Fuzzing Anomaly"
+		}
+		code := item.StatusCode
+		if code == 0 {
+			code = item.ResponseStatus
+		}
+		if code == 0 {
+			code = 500
+		}
+		sev := "medium"
+		if code >= 500 {
+			sev = "high"
+		}
+
+		ruleSlug := strings.NewReplacer(" ", "-", "/", "-").Replace(strings.ToLower(ftype))
+		results = append(results, NormalizedFinding{
+			RuleID:     "wuppiefuzz." + ruleSlug,
+			Title:      fmt.Sprintf("WuppieFuzz: %s on %s %s", ftype, method, endpoint),
+			Severity:   sev,
+			Confidence: 0.80,
+			AssetType:  "api_target",
+			Endpoint:   endpoint,
+			HTTPMethod: method,
+			CWE:        "CWE-20",
+			OWASP:      "A04:2021-Insecure Design",
+			Evidence:   fmt.Sprintf("Fuzzing triggered %d anomaly: %s on %s %s", code, ftype, method, endpoint),
+		})
+	}
+	return results
+}
+
+// ParseMobSFOutput parses MobSFScan JSON output for Android/iOS mobile repositories.
+func ParseMobSFOutput(data []byte) []NormalizedFinding {
+	var parsed struct {
+		Results map[string]struct {
+			Metadata struct {
+				Description string `json:"description"`
+				Severity    string `json:"severity"`
+				OwaspMobile string `json:"owasp-mobile"`
+				CWE         string `json:"cwe"`
+			} `json:"metadata"`
+			Files []struct {
+				FilePath    string `json:"file_path"`
+				MatchLines  []int  `json:"match_lines"`
+				MatchString string `json:"match_string"`
+			} `json:"files"`
+		} `json:"results"`
+	}
+
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return nil
+	}
+
+	var results []NormalizedFinding
+	for ruleID, ruleData := range parsed.Results {
+		desc := ruleData.Metadata.Description
+		if desc == "" {
+			desc = fmt.Sprintf("MobSF security finding: %s", ruleID)
+		}
+		sev := "informational"
+		switch strings.ToUpper(ruleData.Metadata.Severity) {
+		case "ERROR":
+			sev = "high"
+		case "WARNING":
+			sev = "medium"
+		case "INFO":
+			sev = "low"
+		}
+		owasp := ruleData.Metadata.OwaspMobile
+		if owasp == "" {
+			owasp = "OWASP Mobile Top 10"
+		}
+		cwe := ruleData.Metadata.CWE
+		if cwe == "" {
+			cwe = "CWE-200"
+		}
+
+		if len(ruleData.Files) == 0 {
+			results = append(results, NormalizedFinding{
+				RuleID:     ruleID,
+				Title:      fmt.Sprintf("MobSF: %s", desc),
+				Severity:   sev,
+				Confidence: 0.85,
+				AssetType:  "mobile",
+				FilePath:   "Mobile Manifest / Config",
+				LineStart:  1,
+				LineEnd:    1,
+				CWE:        cwe,
+				OWASP:      owasp,
+				Evidence:   desc,
+			})
+			continue
+		}
+
+		for _, f := range ruleData.Files {
+			cleanPath := strings.TrimLeft(strings.NewReplacer("/src", "", "/repo", "").Replace(f.FilePath), "/\\")
+			if cleanPath == "" {
+				cleanPath = "Mobile Source Code"
+			}
+			var lineStart, lineEnd uint32 = 1, 1
+			if len(f.MatchLines) >= 1 && f.MatchLines[0] > 0 {
+				lineStart = uint32(f.MatchLines[0])
+				lineEnd = lineStart
+			}
+			if len(f.MatchLines) >= 2 && f.MatchLines[1] > 0 {
+				lineEnd = uint32(f.MatchLines[1])
+			}
+			evidence := desc
+			if f.MatchString != "" {
+				evidence = fmt.Sprintf("%s | Snippet: %s", desc, f.MatchString)
+			}
+
+			results = append(results, NormalizedFinding{
+				RuleID:     ruleID,
+				Title:      fmt.Sprintf("MobSF: %s", desc),
+				Severity:   sev,
+				Confidence: 0.85,
+				AssetType:  "mobile",
+				FilePath:   cleanPath,
+				LineStart:  lineStart,
+				LineEnd:    lineEnd,
+				CWE:        cwe,
+				OWASP:      owasp,
+				Evidence:   evidence,
+			})
+		}
+	}
+	return results
+}

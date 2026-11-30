@@ -30,8 +30,11 @@ func NewGitWebhookHandler(db *gorm.DB) *GitWebhookHandler {
 
 // Handle handles POST /api/webhooks/git
 func (h *GitWebhookHandler) Handle(c *gin.Context) {
-	webhookEnabled := os.Getenv("GIT_WEBHOOK_AUTO_SCAN_ENABLED")
-	if webhookEnabled == "false" {
+	webhookEnabled := os.Getenv("SECSYS_GIT_WEBHOOK_AUTO_SCAN")
+	if webhookEnabled == "" {
+		webhookEnabled = os.Getenv("GIT_WEBHOOK_AUTO_SCAN_ENABLED")
+	}
+	if strings.EqualFold(webhookEnabled, "false") {
 		c.JSON(http.StatusOK, gin.H{
 			"status":  "disabled",
 			"message": "Otomasi pemindaian otomatis pada setiap git push saat ini sedang dinonaktifkan.",
@@ -45,7 +48,10 @@ func (h *GitWebhookHandler) Handle(c *gin.Context) {
 		return
 	}
 
-	secret := os.Getenv("GIT_WEBHOOK_SECRET")
+	secret := os.Getenv("SECSYS_GIT_WEBHOOK_SECRET")
+	if secret == "" {
+		secret = os.Getenv("GIT_WEBHOOK_SECRET")
+	}
 	if secret != "" {
 		ghSig := c.GetHeader("X-Hub-Signature-256")
 		glToken := c.GetHeader("X-Gitlab-Token")
