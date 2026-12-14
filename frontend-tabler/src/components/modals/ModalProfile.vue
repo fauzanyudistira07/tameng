@@ -315,8 +315,12 @@ onUnmounted(() => {
                   <div class="col-sm-6">
                     <div class="text-secondary small mb-1">Tema Tampilan Aktif</div>
                     <div class="fw-semibold text-body d-flex align-items-center gap-1">
-                      <span class="badge" :class="activeTheme === 'cyber' ? 'bg-cyan text-white' : activeTheme === 'light' ? 'bg-warning-lt text-warning' : 'bg-primary-lt text-primary'">
-                        {{ activeTheme === 'cyber' ? '⚡ Cyber SOC (Neon)' : activeTheme === 'light' ? '☀️ Terang (Light)' : activeTheme === 'system' ? '💻 Sistem (Auto)' : '🌙 Gelap (Dark)' }}
+                      <span class="badge d-inline-flex align-items-center gap-1" :class="activeTheme === 'cyber' ? 'bg-cyan text-white' : activeTheme === 'light' ? 'bg-warning-lt text-warning' : 'bg-primary-lt text-primary'">
+                        <svg v-if="activeTheme === 'cyber'" xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0z" /></svg>
+                        <svg v-else-if="activeTheme === 'light'" xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" /><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7" /></svg>
+                        <svg v-else-if="activeTheme === 'system'" xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10z" /><path d="M7 20h10" /><path d="M9 16v4" /><path d="M15 16v4" /></svg>
+                        <svg v-else xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" /></svg>
+                        <span>{{ activeTheme === 'cyber' ? 'Cyber SOC (Neon)' : activeTheme === 'light' ? 'Terang (Light)' : activeTheme === 'system' ? 'Sistem (Auto)' : 'Gelap (Dark)' }}</span>
                       </span>
                     </div>
                   </div>
@@ -434,15 +438,18 @@ onUnmounted(() => {
                     <label class="form-label fw-semibold small mb-2">Pilih Tema Tampilan</label>
                     <div class="row g-2">
                       <div class="col-6 col-sm-3" v-for="t in [
-                        { id: 'dark', label: 'Gelap (Dark)', icon: '🌙' },
-                        { id: 'light', label: 'Terang (Light)', icon: '☀️' },
-                        { id: 'cyber', label: 'Cyber SOC', icon: '⚡' },
-                        { id: 'system', label: 'Sistem', icon: '💻' }
+                        { id: 'dark', label: 'Gelap (Dark)' },
+                        { id: 'light', label: 'Terang (Light)' },
+                        { id: 'cyber', label: 'Cyber SOC' },
+                        { id: 'system', label: 'Sistem' }
                       ]" :key="t.id">
                         <label class="form-selectgroup-item w-100">
                           <input type="radio" name="profile_theme" :value="t.id" class="form-selectgroup-input" v-model="editForm.theme" />
-                          <span class="form-selectgroup-label d-flex flex-column align-items-center p-2 text-center" :class="{ 'border-primary shadow-sm': editForm.theme === t.id }">
-                            <span class="fs-2 mb-1">{{ t.icon }}</span>
+                          <span class="form-selectgroup-label d-flex flex-column align-items-center justify-content-center p-2 text-center gap-1" :class="{ 'border-primary shadow-sm': editForm.theme === t.id }">
+                            <svg v-if="t.id === 'dark'" xmlns="http://www.w3.org/2000/svg" class="icon text-primary" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" /></svg>
+                            <svg v-else-if="t.id === 'light'" xmlns="http://www.w3.org/2000/svg" class="icon text-warning" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" /><path d="M3 12h1m8 -9v1m8 8h1m-9 8v1m-6.4 -15.4l.7 .7m12.1 -.7l-.7 .7m0 11.4l.7 .7m-12.1 -.7l-.7 .7" /></svg>
+                            <svg v-else-if="t.id === 'cyber'" xmlns="http://www.w3.org/2000/svg" class="icon text-cyan" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0z" /></svg>
+                            <svg v-else xmlns="http://www.w3.org/2000/svg" class="icon text-info" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10z" /><path d="M7 20h10" /><path d="M9 16v4" /><path d="M15 16v4" /></svg>
                             <span class="small fw-semibold">{{ t.label }}</span>
                           </span>
                         </label>

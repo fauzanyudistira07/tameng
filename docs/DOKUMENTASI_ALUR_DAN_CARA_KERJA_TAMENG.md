@@ -1,8 +1,8 @@
 # Dokumentasi Alur & Cara Kerja TAMENG
 ### Technical Architecture, Security Detection Flow & System Operation Documentation
 
-* **Tanggal Dokumentasi**: 15 September 2026
-* **Status Implementasi**: Production Ready Core (5-Domain Multi-Engine Scanner, SOC Security & Audit Active)
+* **Tanggal Dokumentasi**: 30 November 2026
+* **Status Implementasi**: Production Ready Core (100% Pure Golang Backend, 20-Engine Native Docker Suite, Cloudflare Dual-Agent Security Audit, SOC Security & Audit Active)
 * **Klasifikasi Dokumen**: Internal Technical Documentation & Security Operations Manual
 
 ---
@@ -65,11 +65,10 @@
 25. [BAGIAN 24 — Status Implementasi Fitur](#bagian-24--status-implementasi-fitur)
 26. [BAGIAN 25 — Kesimpulan & Rekomendasi Roadmap](#bagian-25--kesimpulan--rekomendasi-roadmap)
 27. [BAGIAN 26 — Pembaruan & Migrasi Sistem (November 2026)](#bagian-26--pembaruan--migrasi-sistem-november-2026)
-    * 26.1 Optimasi & Resiliensi Engine Laporan PDF (Decoupling LLM Live)
-    * 26.2 Remediasi & Penataan Postur Bersih Laporan SCAN-20261014204849-REP-REH1
-    * 26.3 Migrasi Fase 1: Core Authentication Engine Berbasis Golang (Port 8001)
-    * 26.4 Interoperabilitas Sesi Lintas Bahasa (Go <-> Laravel Bridge via Redis)
-    * 26.5 Topologi Routing & Reverse Proxy Gateway (Nginx & Vite)
+    * 26.1 – 26.18 Riwayat Migrasi Bertahap, NeuroLink Otonom & Watchdog Recovery (1–10 Nov 2026)
+    * 26.19 Integrasi Cloudflare Dual-Agent Security Audit (Recon → Hunter → Verifier & Cross-Engine Verifier)
+    * 26.20 Hardening Autentikasi, Sesi & Perbaikan QA (`BUG-001..003`, `SEC-001..002`, `UIX-001`, `UIX-003`)
+    * 26.21 Migrasi Penuh 20 Engine ke Go, Custom CVE-2026 Rules & Penghapusan Total Laravel (30 Nov 2026)
 
 ---
 
@@ -114,72 +113,71 @@ Arsitektur TAMENG dibangun dengan prinsip pemisahan tanggung jawab (*Separation 
                   │                                  │
                   ▼                                  ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                              REVERSE PROXY & INGRESS LAYER                             │
+│                              FRONTEND & API PROXY LAYER                                │
 │                                                                                        │
 │   ┌────────────────────────────────────────────────────────────────────────────────┐   │
-│   │               Nginx Reverse Proxy & Frontend Static Host                       │   │
-│   │   * Frontend Container: Port 8080 (Docker) -> SPA HTML5 / Static Assets        │   │
-│   │   * Backend Nginx: Port 8000 (Docker) -> Reverse Proxy to PHP-FPM 9000        │   │
-│   │   * Rate Limiting, Client Max Body Size: 200MB (APK Upload & Git Workspaces)   │   │
+│   │   tameng-tabler.service (Vue 3 + Vite + Tabler UI — Port 5174)                 │   │
+│   │   * Proxy /api/* & /sanctum/* -> http://127.0.0.1:8001 (TAMENG Go Backend)     │   │
+│   │   * Header Anti-Cache: Cache-Control: no-store, no-cache, must-revalidate      │   │
+│   │   * BFCache & Post-Logout Session Guard (pageshow / popstate re-validation)    │   │
 │   └───────────────────────────────────────┬────────────────────────────────────────┘   │
 └───────────────────────────────────────────┼────────────────────────────────────────────┘
                                             │
                                             ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                             CONTROL PLANE (LARAVEL 12 API)                             │
+│                        CONTROL PLANE (100% NATIVE GOLANG API)                          │
+│                         tameng-go.service — Port 8001 (Gin + GORM)                     │
 │                                                                                        │
 │   ┌────────────────────────────────────────────────────────────────────────────────┐   │
-│   │   Security Gateways & Interceptors:                                            │   │
-│   │   ├── AuthController & Sanctum SPA Stateful Session                            │   │
-│   │   ├── EnsureRole Middleware (RBAC: Super Admin, Sec Admin, Analyst, Dev, etc.) │   │
-│   │   ├── AuthorizationGateway (Snapshot validasi Scope, Target, Profile)          │   │
-│   │   └── ExecutionGateway (Pre-flight Engine Safety Check & Policy Decision)      │   │
+│   │   Security Gateways & Middleware:                                              │   │
+│   │   ├── AuthHandler & AuthService (Redis Stateful Session + Lockout + Anti-Enum) │   │
+│   │   ├── AuthRequired Middleware (Active-Session Check, Anti-Cache, Secure Cookie)│   │
+│   │   ├── Project/Role Multi-Tenancy Scoping & Authorization Gate                  │   │
+│   │   └── GitWebhookHandler (HMAC-SHA256 / GitLab Token / SECSYS_GIT_WEBHOOK_*)    │   │
 │   │                                                                                │   │
-│   │   Core Application Services:                                                   │   │
-│   │   ├── RepositoryWorkspaceSyncer (Git clone/fetch & Local path attachment)      │   │
-│   │   ├── FormLoginSessionResolver (Otomasi login session cookie untuk DAST)       │   │
-│   │   ├── FindingNormalizer & UniversalFindingNormalizer                           │   │
-│   │   ├── FindingDeduplicator (SHA-256 fingerprinting & evidence clustering)       │   │
-│   │   ├── AiRemediationService (Advisory Code Patch & Mitigation Checklist)        │   │
-│   │   ├── ReportGenerator & ReportPdfGenerator                                     │   │
-│   │   └── AuditLogger (Forensic audit trail recorder)                              │   │
+│   │   Core Go Application Services (backend-go/internal/services & scanner):       │   │
+│   │   ├── scanner.Runner (Native Goroutine Poller + Stale Watchdog + 20 Engines)   │   │
+│   │   ├── scanner.AIDeepScanner (Cloudflare Dual-Agent: Recon -> Hunter -> Verifier│   │
+│   │   ├── scanner.IngestFinding (SHA-256 Deduplication & Evidence Ingestion)       │   │
+│   │   ├── AiRemediationService (Gemini Live LLM + NeuroLink Synapses + Heuristics) │   │
+│   │   ├── NeurolinkService (Autonomous Continuous Synaptic Learning)               │   │
+│   │   ├── PDFService (Native Go go-pdf/fpdf Formal Audit Report Generator)         │   │
+│   │   ├── MailService (SMTP TLS 587 OTP & Honest 503 Failure Propagation)          │   │
+│   │   └── AuditService (Forensic audit_logs & authentication_logs Recorder)        │   │
 │   └───────────────────────────────────────┬────────────────────────────────────────┘   │
 └───────────────────────────────────────────┼────────────────────────────────────────────┘
                                             │
                                             ▼
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                             ASYNCHRONOUS WORKER & QUEUE                                │
+│                     NATIVE GO CONCURRENT SCANNER WORKER & WATCHDOG                     │
 │                                                                                        │
 │   ┌────────────────────────────────────────────────────────────────────────────────┐   │
-│   │   secsys-worker (Container: tameng-secsys-worker)                              │   │
-│   │   Command: php artisan queue:work --tries=1 --timeout=900                      │   │
-│   │   Queue Driver: database (Tabel jobs, job_batches, failed_jobs)                │   │
-│   │   Job Handler: App\Jobs\RunScanJob                                             │   │
+│   │   scanner.Runner.StartWorker(ctx) — Goroutine Background Engine                │   │
+│   │   * Polling scan_jobs (status='queued') setiap 3 detik                         │   │
+│   │   * Stale Watchdog setiap 15 detik (auto-resume orphaned running jobs > 2m)    │   │
+│   │   * Konfigurasi 20 Image & Runtime via backend-go/.env (SECSYS_*_IMAGE)        │   │
 │   └───────────────────┬────────────────────────────────────────┬───────────────────┘   │
 └───────────────────────┼────────────────────────────────────────┼───────────────────────┘
                         │                                        │
                         ▼                                        ▼
 ┌──────────────────────────────────────┐     ┌───────────────────────────────────────────┐
-│     DATA & PERSISTENCE LAYER         │     │         SANDBOX ENGINE RUNNER             │
+│     DATA & PERSISTENCE LAYER         │     │      SANDBOX ENGINE SUITE (20 ENGINES)    │
 │                                      │     │                                           │
-│  ┌────────────────────────────────┐  │     │  EngineRunner & EngineAdapterResolver:    │
-│  │ MySQL 8.4 Database             │  │     │  Socket Docker Host: /var/run/docker.sock │
-│  │ (39 Tabel: findings, scans,    │  │     │  Isolasi Jaringan: --network none (SAST)  │
-│  │  audit_logs, users, auth)      │  │     │  Workspace Mount: /data/... (Read-Only)   │
+│  ┌────────────────────────────────┐  │     │  Docker Host Socket: /var/run/docker.sock │
+│  │ MySQL 8.4 (secsys-mysql:3307)  │  │     │  Isolasi Jaringan: --net=none (SAST/Sec)  │
+│  │ (findings, scan_jobs, runs,    │  │     │  Workspace: /data/repository-workspaces:ro│
+│  │  audit_logs, users, synapses)  │  │     │  Custom Rules: backend-go/rules/*:ro      │
 │  └────────────────────────────────┘  │     │                                           │
-│  ┌────────────────────────────────┐  │     │  12 Implemented Adapters:                 │
-│  │ Local Artifact Storage         │  │     │  ├── Semgrep (SAST)                       │
-│  │ (/var/www/html/storage/app/    │  │     │  ├── Gitleaks (Secrets)                   │
-│  │  private/scan-runs/...)        │  │     │  ├── Trivy (SCA / Container)              │
-│  └────────────────────────────────┘  │     │  ├── OSV-Scanner (Open Source CVE)        │
-│  ┌────────────────────────────────┐  │     │  ├── OWASP ZAP (DAST Baseline Web)       │
-│  │ Redis 7 (Cache & Status)       │  │     │  ├── Nuclei (Vulnerability Templates)     │
-│  └────────────────────────────────┘  │     │  ├── Hadolint (Dockerfile Linter)         │
-└──────────────────────────────────────┘     │  ├── Checkov (IaC Terraform/K8s)          │
-                                             │  ├── Anchore Syft (SBOM SPDX/CycloneDX)   │
-                                             │  ├── Anchore Grype (Container CVE)        │
-                                             │  ├── MobSF (Mobile APK/IPA Scanner)       │
-                                             │  └── TestSSL.sh (TLS/SSL Cipher Audit)    │
+│  ┌────────────────────────────────┐  │     │  20 Native Go Docker Engines:             │
+│  │ Redis 7 (secsys-redis:6380)    │  │     │  ├── SAST: Semgrep, CodeQL, SonarQube     │
+│  │ (Session Store, AI Cache 24h)  │  │     │  ├── Secrets: Gitleaks, TruffleHog v3     │
+│  └────────────────────────────────┘  │     │  ├── SCA/SBOM: Trivy, OSV, Dep-Check, Syft│
+│  ┌────────────────────────────────┐  │     │  ├── Container/IaC: Grype, Hadolint,      │
+│  │ Host Output & Caches           │  │     │  │   Checkov, Kubescape                   │
+│  │ /tmp/tameng-scan/<job>/<eng>   │  │     │  ├── Web/API: ZAP, Nuclei, Nikto, Wapiti, │
+│  │ /var/cache/tameng/{trivy,grype}│  │     │  │   WuppieFuzz                           │
+│  └────────────────────────────────┘  │     │  ├── Mobile/TLS: MobSF, TestSSL.sh        │
+└──────────────────────────────────────┘     │  └── AI Audit: Cloudflare Dual-Agent      │
                                              └───────────────────────────────────────────┘
 ```
 
@@ -187,19 +185,18 @@ Arsitektur TAMENG dibangun dengan prinsip pemisahan tanggung jawab (*Separation 
 
 ## 1.3 Infrastruktur TAMENG
 
-Berdasarkan berkas konfigurasi Docker Compose (`/opt/tameng/tameng/docker-compose.yml`) dan status container aktif (`docker ps`), seluruh komponen berjalan dalam satu Docker Engine host dengan port binding berikut:
+Berdasarkan berkas konfigurasi [docker-compose.yml](file:///opt/tameng/tameng/docker-compose.yml) dan layanan systemd host aktif (per **30 November 2026**, pasca penghapusan penuh Laravel), seluruh komponen infrastruktur TAMENG berjalan sebagai berikut:
 
-| Component | Technology | Port (Host:Container) | Container Name | Function | Status |
+| Component | Technology | Port (Host:Container) | Service / Container Name | Function | Status |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **Frontend Web** | Nginx 1.27-Alpine | `8080:80/tcp` | `secsys-frontend` | Menyajikan antarmuka pengguna SPA (Vue 3 + Vite) | 🟢 Active (Healthy) |
-| **Backend API Gateway** | Nginx 1.27-Alpine | `8000:80/tcp` | `secsys-backend-nginx` | Reverse proxy HTTP ke PHP-FPM dan Golang, melayani routing `/api/*` | 🟢 Active (Healthy) |
-| **Golang Auth Microservice**| Go 1.22+ Native Binary | `8001:8001/tcp` (Host) | `tameng-go.service` (Systemd) | High-performance authentication service (Login, User, Logout, Forgot, Reset) & Redis session generator | 🟢 Active (Systemd) |
-| **Control Plane Core** | PHP 8.2-FPM (Laravel 12) | `9000/tcp` (Internal) | `secsys-backend` | API server, business logic, evaluasi gate, scan jobs & report | 🟢 Active |
-| **Queue Worker** | PHP 8.2 CLI | `9000/tcp` (Internal) | `secsys-worker` | Eksekusi background job scan via Docker daemon socket | 🟢 Active |
-| **Database Server** | MySQL 8.4 Community | `3307:3306/tcp` | `secsys-mysql` | Penyimpanan data relasional, hasil temuan, audit log, user | 🟢 Active (Healthy) |
-| **In-Memory Cache** | Redis 7-Alpine | `6380:6379/tcp` | `secsys-redis` | Cache store dan sesi kecepatan tinggi | 🟢 Active |
-| **Host Workspace Volume** | Host Linux Directory | N/A | `/data/repository-workspaces` | Direktori bersama clone git repositori & binary APK target | 🟢 Active |
-| **Storage Private Volume** | Docker Volume | N/A | `tameng_secsys_backend_storage` | Penyimpanan bukti mentah scan (`scan-runs/`) dan PDF laporan | 🟢 Active |
+| **Frontend Web (Tabler UI)** | Vue 3 + Vite 6 | `5174/tcp` (Host) | `tameng-tabler.service` (Systemd) | Menyajikan antarmuka SOC & Portal Developer + proxy `/api/*` ke Go `:8001` | 🟢 Active (Systemd) |
+| **Backend API & Scanner Core**| Go 1.24+ Native Binary (Gin + GORM) | `8001/tcp` (Host) | `tameng-go.service` (Systemd) | Seluruh REST API, Autentikasi, 20-Engine Docker Worker, Cloudflare Dual-Agent AI, NeuroLink & PDF Generator | 🟢 Active (Systemd) |
+| **Database Server** | MySQL 8.4 Community | `3307:3306/tcp` | `secsys-mysql` (Docker) | Penyimpanan data relasional, hasil temuan, audit log, user, scan jobs & synapses | 🟢 Active (Healthy) |
+| **In-Memory Cache & Session**| Redis 7-Alpine | `6380:6379/tcp` | `secsys-redis` (Docker) | Penyimpanan sesi stateful `secsys_session`, cache AI Remediation 24 jam, dan notifikasi | 🟢 Active |
+| **Host Workspace Directory** | Host Linux Directory | N/A | `/data/repository-workspaces` | Direktori bersama clone git repositori & binary APK target (`SECSYS_REPOSITORY_WORKSPACE_ROOT`) | 🟢 Active |
+| **Custom CVE-2026 Rules** | Host Linux Directory | N/A | `/opt/tameng/tameng/backend-go/rules` | Aturan kustom Semgrep & template Nuclei CVE-2026 (`SECSYS_ENGINE_RULES_ROOT`) | 🟢 Active |
+| **Offline Scanner DB Cache** | Host Linux Directory | N/A | `/var/cache/tameng/{trivy,grype}` | Cache lokal DB CVE Trivy (`--skip-db-update`) & Grype untuk pemindaian cepat dan stabil | 🟢 Active |
+| **Legacy Laravel Stack** | PHP 8.2-FPM / Nginx (`:8000`) | N/A | `secsys-backend`, `secsys-worker`, `secsys-backend-nginx` | **Telah dihapus sepenuhnya pada 30 November 2026** | 🗑️ Decommissioned |
 | **Wazuh Agent / Server** | N/A | N/A | N/A | Host-based intrusion detection system | 🔴 Not Implemented |
 | **n8n Workflow Automation**| N/A | N/A | N/A | Low-code event trigger & SOAR workflow | 🔴 Not Implemented |
 
@@ -209,17 +206,17 @@ Berdasarkan berkas konfigurasi Docker Compose (`/opt/tameng/tameng/docker-compos
 
 | Layer | Technology | Version | Function & Detail |
 | :--- | :--- | :--- | :--- |
-| **Backend Framework (Hybrid)** | Go + Laravel Framework | Go `1.22+` / Laravel `12.x` (PHP 8.2.27) | Go melayani Otentikasi (port 8001); Laravel melayani Scanning Core, Orchestration & Eloquent ORM (port 9000/8000) |
-| **Frontend Framework** | Vue.js 3 | `3.5.41` | Progressive frontend UI framework menggunakan Composition API |
-| **Frontend UI Kit** | Tabler Core & Vanilla CSS | `1.0.0-beta20` / Custom | Glassmorphism dark-themed cyber defense styling, responsive layout |
-| **Build Tooling** | Vite | `6.0.0` (Tabler) / `8.2.0` | High-speed frontend asset bundler & HMR development server |
-| **HTTP Client (FE)** | Axios & Fetch API | `1.19.0` | HTTP requests dengan interceptor cache in-memory TTL 60 detik & CSRF handling |
-| **Database Engine** | MySQL | `8.4.11` | Relational DBMS dengan transaksi ACID, JSON column indexing, foreign keys |
-| **Queue & Worker** | Laravel Queue Worker | Database Connection | Pemrosesan background asinkronus (`RunScanJob`) dengan timeout 900 detik |
-| **Cache & Session** | Redis / MySQL | Redis `7.2` / MySQL | Penyimpanan stateful session Sanctum dan cache sistem |
-| **Security Scanning** | Multi-Engine Sandbox | Dockerized CLI | 12 tools scanner mandiri (Semgrep, Gitleaks, Trivy, OSV, ZAP, Nuclei, dsb.) |
-| **PDF Generation** | DomPDF / Native Renderer | Standard Engine | Kompilasi laporan audit keamanan formal format PDF untuk stakeholder |
-| **Mailing / SMTP** | Google Mail SMTP | Port 587 (TLS) | Pengiriman email kode OTP reset password 6-digit dan alert SOC |
+| **Backend Framework** | **Golang (Gin + GORM)** | Go `1.24+` | 100% backend tunggal native (API Control Plane, Auth, 20-Engine Orchestrator, Cloudflare Dual-Agent AI, NeuroLink, PDF) di port `8001` |
+| **Frontend Framework** | Vue.js 3 | `3.5+` | Progressive frontend UI framework menggunakan Composition API & TypeScript (`frontend-tabler/`) |
+| **Frontend UI Kit** | Tabler Core & Custom CSS | `1.0.0-beta20` | Multi-tema (Dark, Light, Cyberpunk, System) dengan kepatuhan kontras WCAG AA pada alert |
+| **Build Tooling** | Vite | `6.4.3` | High-speed frontend asset bundler, HMR dev server (`:5174`), dan API proxy ke `:8001` |
+| **HTTP Client (FE)** | Fetch API (`api.ts`) | Native ES | HTTP client terpusat dengan header `no-store`, penanganan sesi 401 (`window.location.replace`), dan CSRF |
+| **Database Engine** | MySQL | `8.4` | Relational DBMS dengan transaksi ACID, JSON column indexing, foreign keys |
+| **Queue & Worker** | Native Go Goroutine Worker | Built-in (`scanner_runner.go`) | Polling antrean `scan_jobs` setiap 3 detik + Stale Watchdog 15 detik + pembatalan instan |
+| **Cache & Session** | Redis 7 + MySQL | Redis `7-alpine` | Penyimpanan stateful session `secsys_session`, validasi status user aktif, dan cache AI 24 jam |
+| **Security Scanning** | Multi-Engine Docker Suite + AI | 20 Docker Engines + Dual-Agent | 20 engine industri dikonfigurasi via `SECSYS_*_IMAGE` + Cloudflare Dual-Agent (Recon/Hunter/Verifier) |
+| **PDF Generation** | Go `go-pdf/fpdf` | Native Go | Kompilasi laporan audit keamanan formal format PDF sub-detik langsung dari binary Go |
+| **Mailing / SMTP** | Google Mail SMTP (`net/smtp`) | Port 587 (STARTTLS) | Pengiriman email kode OTP reset password 6-digit dengan propagasi error jujur (HTTP 503 bila SMTP gagal) |
 
 ---
 
@@ -248,14 +245,14 @@ flowchart TD
     end
 
     %% 2. Ingestion & Pre-flight Gateways
-    subgraph S2 ["2. INGESTION & ACCESS CONTROL GATEWAY"]
-        IN_API["HTTP Request: POST /api/scan-jobs / my/scan-requests\n(ScanJobController / MyScanRequestController)"]:::process
-        IN_HOOK["Git Push Webhook: POST /api/webhooks/git\n(GitWebhookController)"]:::process
+    subgraph S2 ["2. INGESTION & ACCESS CONTROL GATEWAY (GO BACKEND :8001)"]
+        IN_API["HTTP Request: POST /api/scan-jobs / my/scan-requests\n(ScanJobHandler)"]:::process
+        IN_HOOK["Git Push Webhook: POST /api/webhooks/git\n(GitWebhookHandler)"]:::process
         
-        AUTH_SANCTUM{"Sanctum SPA Session Valid & Active?"}:::decision
-        GATE_AUTH{"AuthorizationGateway:decide()\n1. Target Verified?\n2. Active Profile?\n3. Scope Pattern Allow?"}:::decision
+        AUTH_SANCTUM{"AuthRequired Middleware:\nRedis secsys_session Valid & User Active?"}:::decision
+        GATE_AUTH{"Authorization & Scope Gate:\n1. Target Verified?\n2. Active Profile?\n3. Scope Pattern Allow?"}:::decision
         
-        REC_POLICY_DENY["PolicyDecision::create()\ndecision = 'deny', reason_code\nAuditLogger::record()"]:::denied
+        REC_POLICY_DENY["Record PolicyDecision (deny) &\nAuditService.Record()"]:::denied
         OUT_REJECT(["REJECTED / ACCESS DENIED"]):::startEnd
     end
 
@@ -274,19 +271,19 @@ flowchart TD
     REC_POLICY_DENY --> OUT_REJECT
 
     %% 3. Queue & Sandbox Execution
-    subgraph S3 ["3. DETERMINISTIC QUEUE WORKER & ENGINE SANDBOX"]
+    subgraph S3 ["3. NATIVE GO SCANNER WORKER, 20-ENGINE SANDBOX & DUAL-AGENT AI"]
         CREATE_JOB["Create ScanJob (status: queued, progress: 0%)\nSnapshot Immutable Authorization"]:::process
-        DISPATCH_QUEUE["dispatch(new RunScanJob)\nQueue Connection: database"]:::process
-        DB_QUEUE[("Tabel: jobs\nQueue Driver: MySQL")]:::database
+        DISPATCH_QUEUE["services.DispatchRunScanJob()\nRecord native Go job telemetry"]:::process
+        DB_QUEUE[("Tabel: scan_jobs & jobs\nMySQL 8.4")]:::database
         
-        WORKER_RUN["secsys-worker\nphp artisan queue:work --timeout=900"]:::process
-        WORKSPACE_SYNC["RepositoryWorkspaceSyncer::sync()\nClone Git / Attach Host Folder (/data/...)"]:::process
+        WORKER_RUN["scanner.Runner.StartWorker(ctx)\nNative Go Goroutine Poller (3s) + Watchdog (15s)"]:::process
+        WORKSPACE_SYNC["Resolve Workspace Path\n(Git Clone / Attach /data/repository-workspaces)"]:::process
         
-        ENG_SELECTOR["DeterministicEngineSelector::selectEngines()\n(SAST, Secrets, SCA, DAST, Mobile, TLS)"]:::process
-        GATE_EXEC{"ExecutionGateway:decide()\nEngine in Allowed Whitelist?"}:::decision
+        ENG_SELECTOR["Resolve Engine Plan (20-Engine Catalog)\n(SAST, Secrets, SCA, Container, IaC, DAST, API, Mobile, TLS)"]:::process
+        GATE_EXEC{"SECSYS_ENABLE_REAL_ENGINES &\nJob Not Cancelled?"}:::decision
         
-        DOCKER_RUN["Docker Daemon (/var/run/docker.sock)\nRun Sandbox Container\n(--network none, volume :ro, timeout limit)"]:::process
-        DOCKER_ENGINES["20 Implemented Scanner Adapters Suite\n+ Custom 2026 CVE Rules Mount\n(/rules:ro & /root/custom-templates:ro)"]:::external
+        DOCKER_RUN["Docker Daemon (/var/run/docker.sock)\nRun Ephemeral Sandbox Container\n(--net=none, volume :ro, CPU/Mem/Timeout limit)"]:::process
+        DOCKER_ENGINES["20 Native Go Docker Engines Suite\n+ Custom CVE-2026 Rules Mount\n(backend-go/rules -> /rules:ro & /root/custom-templates:ro)\n+ Cloudflare Dual-Agent (Recon -> Hunter -> Verifier)"]:::external
     end
 
     GATE_AUTH -->|YES: Allowed| CREATE_JOB
@@ -302,16 +299,16 @@ flowchart TD
     DOCKER_RUN --> DOCKER_ENGINES
 
     %% 4. Parsing, Normalization & Deduplication
-    subgraph S4 ["4. PARSING, DEDUPLICATION & STORAGE LAYER"]
-        RAW_OUT["Ekstraksi Raw Output (JSON/XML/Text)\nSimpan ke storage/app/private/scan-runs/..."]:::process
-        ART_STORE[("Tabel: artifacts\nSHA-256 Checksum & Metadata")]:::database
+    subgraph S4 ["4. PARSING, CROSS-VERIFICATION, DEDUPLICATION & STORAGE LAYER"]
+        RAW_OUT["Ekstraksi Output (JSON/JSONL/SARIF)\n/tmp/tameng-scan/<job_id>/<engine>/"]:::process
+        ART_STORE[("Tabel: scan_runs\nExit Code, CommandSpec & RuntimeMetrics")]:::database
         
-        NORM_EXEC["UniversalFindingNormalizer::formatItem()\nStandardize Title, Severity, CWE, OWASP"]:::process
-        FINGERPRINT["FindingDeduplicator:computeFingerprint()\nSHA-256 Hash (Location + Rule + Line Bucket)"]:::process
+        NORM_EXEC["scanner.parseFindings() + VerifyExternalFindings()\nStandardize Title, Severity, CWE, OWASP & Dual-Agent Status"]:::process
+        FINGERPRINT["scanner.IngestFinding()\nSHA-256 DedupKey (Job + Engine + Rule + Asset + Path + Line)"]:::process
         
         DEDUP_CHECK{"dedup_key match existing finding?"}:::decision
-        CREATE_FINDING["Create Finding (status: open)\nAttach Evidence"]:::process
-        ESCALATE_FINDING["Cluster Evidence to Primary Finding\nEscalate Severity & Boost Confidence (+0.10)"]:::process
+        CREATE_FINDING["Create Finding (status: open, verification_status)\nAttach FindingEvidence"]:::process
+        ESCALATE_FINDING["Update Existing Finding Timestamp\nPrevent Duplicate Alert Fatigue"]:::process
         
         DB_FINDINGS[("Tabel: findings & finding_evidences")]:::database
         DB_SCANRUNS[("Tabel: scan_runs & scan_jobs")]:::database
@@ -387,7 +384,7 @@ Data keamanan di dalam TAMENG bergerak melalui pipeline deterministik yang ketat
                                 ▼
     ┌────────────────────────────────────────────────────────┐
     │ 3. ASYNCHRONOUS EXECUTION & SANDBOXING                 │
-    │    * Dispatch RunScanJob ke Queue Worker               │
+    │    * Enqueue ScanJob (status='queued') -> Go Scanner   │
     │    * Clone / Sync Repositori ke Workspace Aman         │
     │    * Eksekusi Guarded Scanner dalam Docker Sandbox     │
     │      (Isolasi: --network none untuk SAST, read-only)   │
@@ -420,47 +417,41 @@ Data keamanan di dalam TAMENG bergerak melalui pipeline deterministik yang ketat
 
 ## 2.1 Data Source
 
-TAMENG menerima dan mengolah input dari 4 kategori aset:
+TAMENG menerima dan mengolah input dari 4 kategori aset yang seluruhnya diproses oleh backend Go (`backend-go/`):
 1. **Source Code Repositories**:
-   * **Format**: Repositori Git (HTTP/HTTPS URL atau direktori lokal host).
-   * **Metadata**: Default branch (`main`/`master`), commit SHA, scan type (`repository`, `mobile`).
-   * **Service**: `RepositoryWorkspaceSyncer.php`.
+   * **Format**: Repositori Git (HTTP/HTTPS URL atau direktori lokal host di `/data/repository-workspaces`).
+   * **Metadata**: Default branch (`main`/`master`), commit SHA, `local_path`, scan type (`repository`, `mobile`).
+   * **Modul Go**: `internal/handlers/repository_handler.go` & `internal/scanner/scanner_runner.go`.
 2. **Live Web & REST API Targets**:
    * **Format**: HTTP/HTTPS base URL, hostname, dan port.
-   * **Metadata**: Tipe autentikasi target (`none`, `bearer_token`, `basic_auth`, `form_login`). Jika `form_login`, kredensial dienkripsi dengan Laravel Crypt dan diselesaikan secara otomatis oleh `FormLoginSessionResolver.php`.
-   * **Service**: `TargetController.php`, `ZapAdapter.php`, `NucleiAdapter.php`, `TestSslAdapter.php`.
-3. **Mobile Application Binaries**:
-   * **Format**: File `.apk` (Android) atau `.ipa` (iOS) yang diunggah langsung ke server atau diunduh dari remote repository.
-   * **Metadata**: File size, binary SHA-256 hash, package name.
-   * **Service**: `MobSFAdapter.php`, `MyScanRequestController.php`.
+   * **Metadata**: Tipe autentikasi target (`none`, `bearer_token`, `basic_auth`, `form_login`).
+   * **Modul Go**: `internal/handlers/target_handler.go` & runner `zap`, `nuclei`, `nikto`, `wapiti`, `wuppiefuzz`, `testssl` di `internal/scanner/scanner_runner.go`.
+3. **Mobile Application Binaries & Mobile Source**:
+   * **Format**: Repositori aplikasi Android/iOS maupun berkas paket mobile di workspace target.
+   * **Metadata**: File path, manifest/config rules, OWASP Mobile Top 10 & CWE mapping.
+   * **Modul Go**: `internal/handlers/scan_job_handler.go` & runner `mobsf` (`ParseMobSFOutput`).
 4. **Container Images & Dockerfiles**:
-   * **Format**: Docker image reference (`image:tag`) atau berkas `Dockerfile` di dalam repositori.
-   * **Service**: `HadolintAdapter.php`, `TrivyAdapter.php`, `GrypeAdapter.php`.
+   * **Format**: Docker image reference (`image:tag`) atau berkas `Dockerfile` / manifest IaC di dalam repositori.
+   * **Modul Go**: runner `hadolint`, `trivy`, `grype`, `syft`, `checkov`, `kubescape` di `internal/scanner/scanner_runner.go`.
 
 ---
 
 ## 2.2 Data Ingestion & Gateway Validation
 
-Mekanisme ingestion data dilakukan melalui 2 jalur utama:
+Mekanisme ingestion data dilakukan melalui 2 jalur utama di `tameng-go.service` (Port `8001`):
 
 ### Jalur A: Web Dashboard / REST API Request
 1. Pengguna (Admin, Analyst, atau Developer) mengirim payload JSON ke `POST /api/scan-jobs` atau `POST /api/my/scan-requests`.
-2. Controller memvalidasi keberadaan `project_id`, `repository_id` atau `target_id`, serta `scan_profile_id`.
-3. `AuthorizationGateway.php` mengeksekusi metode `decide()`:
-   * Memastikan target aset berstatus `verified`.
-   * Memastikan profil scan aktif.
-   * Memastikan minimal satu scope aturan berstatus `allow`.
-   * Menghasilkan record imutabel `PolicyDecision` dengan status `allow` atau `deny`.
-4. Jika disetujui, record `ScanJob` dibuat dengan status `queued` dan progress 0%.
-5. Job `RunScanJob` dimasukkan ke dalam antrean database melalui `dispatch(new RunScanJob($scanJob->id, $user->id))`.
+2. `ScanJobHandler` (`internal/handlers/scan_job_handler.go`) memvalidasi keberadaan `project_id`, `repository_id` atau `target_id`, serta `scan_profile_id`, sekaligus memastikan status verifikasi aset dan cakupan otorisasi.
+3. Jika disetujui, record `ScanJob` dibuat dengan status `queued` dan progress `0%`, lalu `services.DispatchRunScanJob` mencatat jejak job native Go di tabel `jobs`.
+4. Worker latar belakang native Go (`scanner.Runner.StartWorker`) secara otomatis mengambil `ScanJob` berstatus `queued` dalam <= 3 detik dan menjalankan seluruh engine yang direncanakan.
 
 ### Jalur B: Git Push Webhook (CI/CD Automation)
 1. Endpoint penerima: `POST /api/webhooks/git`.
-2. Service: `GitWebhookController.php`.
-3. Validasi konfigurasi: `config('secsys.git_webhook_auto_scan_enabled')`.
-4. Normalisasi URL webhook dari payload GitHub/GitLab/Bitbucket.
-5. Pencocokan otomatis repositori di database TAMENG.
-6. Pembuatan otorisasi otomatis berdurasi 30 hari dan penugasan scan job asinkronus.
+2. Handler Go: `internal/handlers/git_webhook_handler.go`.
+3. Validasi konfigurasi: `SECSYS_GIT_WEBHOOK_AUTO_SCAN` dan autentikasi signature HMAC-SHA256 / GitLab Token / Header Secret (`SECSYS_GIT_WEBHOOK_SECRET`).
+4. Normalisasi URL webhook dari payload GitHub/GitLab/Bitbucket dan pencocokan otomatis pada tabel `repositories`.
+5. Pembuatan `Authorization` & `ScanJob` otomatis berstatus `queued` untuk diproses langsung oleh Go scanner worker.
 
 ---
 
@@ -510,7 +501,7 @@ flowchart TD
     MAKE_AUTH_RECORD --> MAKE_SCAN_JOB["Create ScanJob Model\nstatus = 'queued', progress = 0%\nGenerate Code: SCAN-YYYYMMDD-XXXX"]:::process
     
     MAKE_SCAN_JOB --> DB_SAVE_JOB[("Tabel: scan_jobs &\npolicy_decisions")]:::database
-    DB_SAVE_JOB --> DISPATCH_JOB["dispatch(new RunScanJob($scanJobId, $userId))"]:::process
+    DB_SAVE_JOB --> DISPATCH_JOB["services.DispatchRunScanJob(db, scanJobID, userID)\n(Picked up by scanner.Runner goroutine <= 3s)"]:::process
     
     DISPATCH_JOB --> DB_JOBS[("Tabel: jobs\n(Database Queue)")]:::database
     DB_JOBS --> RET_201(["201 Created / 202 Accepted\nReturn ScanJob Code"]):::startEnd
@@ -570,32 +561,34 @@ Fingerprint Hash    = SHA-256(Fingerprint String)
 
 # BAGIAN 3 — SECURITY DETECTION ENGINE
 
-## 3.1 Registry & Engine Adapters
+## 3.1 Registry & Native Go Engine Runners
 
-TAMENG mengelola katalog **20 Security Engines** yang dikelompokkan ke dalam **10 Domain Keamanan**. Seluruh engine tercatat pada tabel `security_engines` dan dieksekusi melalui arsitektur adapter (`App\Services\Engines\Adapters\*`).
+TAMENG mengelola katalog **20 Security Engines** yang dikelompokkan ke dalam **10 Domain Keamanan**. Seluruh engine tercatat pada tabel `security_engines`, dikonfigurasi lewat `backend-go/.env` (`SECSYS_*_IMAGE`), dan dieksekusi langsung oleh orkestrator native Go (`backend-go/internal/scanner/scanner_runner.go` & `normalizer.go`).
 
-| No | Domain | Engine Name | Key | Container Image | Resource Class | Status Adapter |
+| No | Domain | Engine Name | Key | Container Image | Resource Class | Status Go Runner |
 | :---: | :--- | :--- | :--- | :--- | :---: | :---: |
-| 1 | **SOURCE_CODE** | Semgrep SAST | `semgrep` | `semgrep/semgrep:1.74.0` | MEDIUM | 🟢 Implemented |
-| 2 | **SOURCE_CODE** | GitHub CodeQL | `codeql` | `mcr.microsoft.com/cstsectools/codeql-container:latest` | MEDIUM | 🟢 Implemented |
-| 3 | **SOURCE_CODE** | SonarQube Scanner | `sonarqube` | `sonarsource/sonar-scanner-cli:latest` | MEDIUM | 🟢 Implemented |
-| 4 | **SECRET** | Gitleaks Secrets | `gitleaks` | `zricethezav/gitleaks:v8.28.0` | LIGHT | 🟢 Implemented |
-| 5 | **SECRET** | TruffleHog v3 | `trufflehog` | `trufflesecurity/trufflehog:3.68.0` | LIGHT | 🟢 Implemented |
-| 6 | **DEPENDENCY** | Aqua Trivy | `trivy` | `aquasec/trivy:latest` | MEDIUM | 🟢 Implemented |
-| 7 | **DEPENDENCY** | Google OSV-Scanner | `osv` | `ghcr.io/google/osv-scanner:latest` | LIGHT | 🟢 Implemented |
-| 8 | **DEPENDENCY** | OWASP Dependency-Check | `dependency_check` | `owasp/dependency-check:9.0.9` | MEDIUM | 🟢 Implemented |
-| 9 | **SBOM** | Anchore Syft | `syft` | `anchore/syft:v0.105.0` | LIGHT | 🟢 Implemented |
-| 10 | **CONTAINER** | Anchore Grype | `grype` | `anchore/grype:v0.74.0` | MEDIUM | 🟢 Implemented |
-| 11 | **CONTAINER** | Hadolint Linter | `hadolint` | `hadolint/hadolint:v2.12.0` | LIGHT | 🟢 Implemented |
-| 12 | **IAC** | Bridgecrew Checkov | `checkov` | `bridgecrew/checkov:3.2.35` | MEDIUM | 🟢 Implemented |
-| 13 | **IAC** | ARMO Kubescape | `kubescape` | `kubescape/kubescape:v3.0.4` | MEDIUM | 🟢 Implemented |
-| 14 | **WEB (DAST)** | OWASP ZAP | `zap` | `zaproxy/zap-stable:2.14.0` | MEDIUM | 🟢 Implemented |
-| 15 | **WEB (DAST)** | ProjectDiscovery Nuclei | `nuclei` | `projectdiscovery/nuclei:v3.1.8` | MEDIUM | 🟢 Implemented |
-| 16 | **WEB (DAST)** | Sullo Nikto Web Scanner | `nikto` | `sullo/nikto:2.1.6` | MEDIUM | 🟢 Implemented |
-| 17 | **WEB (DAST)** | Wapiti Web Scanner | `wapiti` | `wapiti/wapiti:3.1.8` | MEDIUM | 🟢 Implemented |
-| 18 | **API** | WuppieFuzz REST API | `wuppiefuzz` | `secsys/wuppiefuzz:latest` | MEDIUM | 🟢 Implemented |
-| 19 | **MOBILE** | Mobile Security (MobSF) | `mobsf` | `opensecurity/mobsfscan:latest` | MEDIUM | 🟢 Implemented |
-| 20 | **TLS** | TestSSL.sh TLS Audit | `testssl` | `drwetter/testssl.sh:3.0` | MEDIUM | 🟢 Implemented |
+| 1 | **SOURCE_CODE** | Semgrep SAST | `semgrep` | `semgrep/semgrep:1.74.0` | MEDIUM | 🟢 Native Go + CVE-2026 Rules |
+| 2 | **SOURCE_CODE** | GitHub CodeQL | `codeql` | `mcr.microsoft.com/cstsectools/codeql-container:latest` | MEDIUM | 🟢 Native Go (SARIF) |
+| 3 | **SOURCE_CODE** | SonarQube Scanner | `sonarqube` | `sonarsource/sonar-scanner-cli:latest` | MEDIUM | 🟢 Native Go |
+| 4 | **SECRET** | Gitleaks Secrets | `gitleaks` | `zricethezav/gitleaks:v8.28.0` | LIGHT | 🟢 Native Go + Dual-Agent Verify |
+| 5 | **SECRET** | TruffleHog v3 | `trufflehog` | `trufflesecurity/trufflehog:3.68.0` | LIGHT | 🟢 Native Go + Dual-Agent Verify |
+| 6 | **DEPENDENCY** | Aqua Trivy | `trivy` | `aquasec/trivy:latest` | MEDIUM | 🟢 Native Go (Offline DB Cache) |
+| 7 | **DEPENDENCY** | Google OSV-Scanner | `osv` | `ghcr.io/google/osv-scanner:latest` | LIGHT | 🟢 Native Go |
+| 8 | **DEPENDENCY** | OWASP Dependency-Check | `dependency_check` | `owasp/dependency-check:9.0.9` | MEDIUM | 🟢 Native Go |
+| 9 | **SBOM** | Anchore Syft | `syft` | `anchore/syft:v0.105.0` | LIGHT | 🟢 Native Go |
+| 10 | **CONTAINER** | Anchore Grype | `grype` | `anchore/grype:v0.74.0` | MEDIUM | 🟢 Native Go (Local DB Cache) |
+| 11 | **CONTAINER** | Hadolint Linter | `hadolint` | `hadolint/hadolint:v2.12.0` | LIGHT | 🟢 Native Go |
+| 12 | **IAC** | Bridgecrew Checkov | `checkov` | `bridgecrew/checkov:3.2.35` | MEDIUM | 🟢 Native Go |
+| 13 | **IAC** | ARMO Kubescape | `kubescape` | `quay.io/kubescape/kubescape:latest` | MEDIUM | 🟢 Native Go |
+| 14 | **WEB (DAST)** | OWASP ZAP | `zap` | `ghcr.io/zaproxy/zaproxy:stable` | MEDIUM | 🟢 Native Go |
+| 15 | **WEB (DAST)** | ProjectDiscovery Nuclei | `nuclei` | `projectdiscovery/nuclei:v3.1.8` | MEDIUM | 🟢 Native Go + CVE-2026 Rules |
+| 16 | **WEB (DAST)** | Sullo Nikto Web Scanner | `nikto` | `frapsoft/nikto:latest` | MEDIUM | 🟢 Native Go |
+| 17 | **WEB (DAST)** | Wapiti Web Scanner | `wapiti` | `wapiti/wapiti:3.1.8` | MEDIUM | 🟢 Native Go |
+| 18 | **API** | WuppieFuzz REST API | `wuppiefuzz` | `secsys/wuppiefuzz:latest` | MEDIUM | 🟢 Native Go |
+| 19 | **MOBILE** | Mobile Security (MobSF) | `mobsf` | `opensecurity/mobsfscan:latest` | MEDIUM | 🟢 Native Go |
+| 20 | **TLS** | TestSSL.sh TLS Audit | `testssl` | `drwetter/testssl.sh:3.0` | MEDIUM | 🟢 Native Go |
+
+> **Catatan Audit Semantik Lanjutan**: Di samping 20 engine deterministik di atas, TAMENG Go menjalankan **Cloudflare Dual-Agent Security Audit** (`backend-go/internal/scanner/ai_scanner.go`) berbasis skill playbooks `.agents/skills/security-audit/` secara terpadu untuk melakukan *Phase 1 Recon → Phase 2 Hunter → Phase 3 Verifier* serta *Cross-Engine Verification* terhadap temuan SAST/Secrets (`semgrep`, `gitleaks`, `trufflehog`) dengan status `Confirmed`, `Needs Validation`, atau `Rejected`.
 
 ---
 
@@ -612,7 +605,7 @@ flowchart TD
     classDef denied fill:#450a0a,stroke:#f87171,stroke-width:2px,color:#fef2f2;
     classDef external fill:#2e1065,stroke:#c084fc,stroke-width:1px,color:#faf5ff;
 
-    START_WORKER(["RunScanJob: Queue Worker Invoked"]):::startEnd
+    START_WORKER(["scanner.Runner.processJob(): Native Go Worker Invoked"]):::startEnd
 
     PRE_EXEC["Set ScanJob Status = 'running'\nRepositoryWorkspaceSyncer::sync() if repo local_path is empty"]:::process
     CHECK_WORKSPACE{"Workspace / Clone Ready?"}:::decision
@@ -720,12 +713,11 @@ $$\text{Security Score} = \max(15, 100 - \text{Deduction}) \quad (\text{Jika } N
 Selain mengandalkan aturan dan rule pack komunitas bawaan, TAMENG mengimplementasikan **Custom Rule Engine Subsystem** untuk mendeteksi ancaman zero-day dan N-day terkini secara cepat tanpa perlu menunggu rilis image Docker baru dari vendor scanner upstream.
 
 ### 3.4.1 Arsitektur Penyimpanan & Mounting Volume Aturan
-Aturan disimpan secara persisten di storage host dan dimount secara otomatis ke dalam kontainer scanner efemeral dengan hak akses *read-only* (`:ro`):
-1. **Host Source Directory**: `storage/app/private/rules/{engine}/{suite}/`
-   * Di-mirror ke direktori kode aplikasi `app/Services/Engines/Rules/{engine}/{suite}/` untuk version control.
-2. **Mounting Path Kontainer**:
-   * **Semgrep SAST**: `/rules:ro` (dikonfigurasi oleh `RepositoryDockerAdapter.php`). Saat direktori aturan kustom terdeteksi, `SemgrepAdapter.php` secara otomatis menginjeksi argumen `--config /rules`.
-   * **Nuclei DAST**: `/root/custom-templates:ro` (dikonfigurasi oleh `NucleiAdapter.php`). Secara otomatis diinjeksi via parameter `-t /root/custom-templates` beserta tag `cve2026`.
+Aturan disimpan secara persisten di repositori Go dan dimount secara otomatis ke dalam kontainer scanner efemeral dengan hak akses *read-only* (`:ro`):
+1. **Host Source Directory (`SECSYS_ENGINE_RULES_ROOT`)**: `backend-go/rules/{engine}/{suite}/` (default: `/opt/tameng/tameng/backend-go/rules`).
+2. **Mounting Path Kontainer (oleh `internal/scanner/scanner_runner.go`)**:
+   * **Semgrep SAST**: `-v <rules>/semgrep:/rules:ro` dengan injeksi otomatis argumen `--config=/rules`.
+   * **Nuclei DAST**: `-v <rules>/nuclei:/root/custom-templates:ro` dengan injeksi otomatis parameter `-t /root/custom-templates` beserta tag `cve2026`.
 
 ### 3.4.2 Katalog Aturan Semgrep 2026 (SAST / Supply Chain)
 
@@ -738,8 +730,8 @@ Aturan Semgrep ditulis dalam sintaksis declarative YAML Semgrep OSS dan ditarget
 | `tameng.cve-2026-111497.vulnerable-brotli-package` | `cve-2026-brotli-rules.yaml` | `json` (`package.json`) | WARNING / 8.6 | Dependensi pustaka dekompresi Brotli versi 1.0.3 s.d. 1.2.0 rentan terhadap out-of-bounds write memory corruption. |
 
 > [!NOTE]
-> **Mekanisme Sinkronisasi Volume Custom Rules Engine**:
-> Seluruh aturan kustom (`app/Services/Engines/Rules/*`) secara otomatis disinkronkan ke storage runtime (`storage/app/private/rules/*`) baik pada fase boot container (`entrypoint.sh`) maupun *on-the-fly* pada adapter runtime (`SemgrepAdapter`, `RepositoryDockerAdapter`, `NucleiAdapter`). Ketika Semgrep atau Nuclei dijalankan dalam container Docker terisolasi, direktori aturan ini di-mount dengan flag `:ro` (read-only) dan di-passing via argumen `--config /rules` (Semgrep) atau `-t /root/custom-templates` (Nuclei).
+> **Mekanisme Mounting Custom Rules Engine di Go**:
+> Seluruh aturan kustom di `backend-go/rules/` (`SECSYS_ENGINE_RULES_ROOT`) langsung dideteksi oleh `scanner.Runner.executeDockerEngine()` pada runtime. Ketika Semgrep atau Nuclei dijalankan dalam container Docker terisolasi, direktori aturan ini langsung di-mount dengan flag `:ro` (read-only) dan di-passing via argumen `--config=/rules` (Semgrep) atau `-t /root/custom-templates` (Nuclei).
 
 ### 3.4.3 Katalog Template Nuclei 2026 (DAST / Perimeter Web)
 
@@ -756,9 +748,9 @@ Template Nuclei ditulis dalam format DSL Nuclei v3 dan dirancang non-destruktif 
 
 ### 3.4.4 Pipeline Parsing & Metadata Normalization
 Saat kontainer scanner selesai dieksekusi:
-1. `SemgrepAdapter` mem-parsing keluaran JSON, mengekstrak metadata spesifik `metadata.cve`, `metadata.cvss`, `metadata.cwe`, dan `metadata.owasp`.
-2. `NucleiAdapter` mem-parsing output JSON event line-by-line, memetakan `template-id`, `info.classification.cve-id`, dan `info.classification.cvss-score`.
-3. Seluruh atribut ini diteruskan ke `UniversalFindingNormalizer` dan dicatat ke dalam database `findings`, mengaktifkan resolusi otomatis oleh modul AI Remediation.
+1. `ParseSemgrepOutput()` di `internal/scanner/normalizer.go` mem-parsing keluaran JSON Semgrep, mengekstrak `check_id`, `severity`, `cwe`, `owasp`, serta diverifikasi silang oleh `AIDeepScanner.VerifyExternalFindings()`.
+2. `ParseNucleiOutput()` mem-parsing output JSONL line-by-line, memetakan `template-id`, `info.classification.cve-id`, `cwe-id`, dan `cvss-score`.
+3. Seluruh atribut ini dinormalisasi oleh `IngestFinding()` dan dicatat ke dalam database `findings` beserta status verifikasi Dual-Agent, siap dianalisis oleh modul `AiRemediationService`.
 
 ---
 
@@ -1017,16 +1009,16 @@ flowchart TD
 
 ## 7.1 Telemetri & Endpoint Data
 
-Dashboard memperoleh data melalui pemanggilan endpoint backend berikut:
+Dashboard memperoleh data melalui pemanggilan endpoint backend Go berikut:
 * **Endpoint**: `GET /api/overview`
-* **Controller**: `App\Http\Controllers\Api\SystemOverviewController`
-* **Metrik**: Total proyek, repositori, target, scan aktif, hitungan temuan per severity, serta status queue worker.
+* **Handler Go**: `OverviewHandler.GetOverview` (`backend-go/internal/handlers/overview_handler.go`)
+* **Metrik**: Total proyek, repositori, target, scan aktif, hitungan temuan per severity, `findings_timeline` aktual dari MySQL, serta status native Go scanner worker.
 
 ---
 
 ## 7.2 Visual Flowchart: Dashboard Telemetry & Client-Side Polling (13.8)
 
-Flowchart berikut menggambarkan mekanisme Axios cache, pengambilan metrik sistem, penghitungan skor keamanan, dan siklus silent polling 5 detik:
+Flowchart berikut menggambarkan mekanisme fetch API, pengambilan metrik real-time dari Go backend (`:8001`), penghitungan skor keamanan, dan siklus silent polling 5 detik:
 
 ```mermaid
 flowchart TD
@@ -1038,26 +1030,26 @@ flowchart TD
     USER_OPEN(["User Opens TAMENG Dashboard in Browser"]):::startEnd
 
     MOUNT_VUE["Vue Component: DashboardView.vue onMounted()"]:::process
-    AXIOS_CALL["Call getOverview() via api.js\nRequest: GET /api/overview"]:::process
+    AXIOS_CALL["Call getOverview() via api.ts\nRequest: GET /api/overview"]:::process
 
     USER_OPEN --> MOUNT_VUE
     MOUNT_VUE --> AXIOS_CALL
 
-    CHECK_CACHE{"api.js Interceptor: Valid in-memory cache exists?\n(TTL: 60 Seconds)"}:::decision
+    CHECK_CACHE{"localStorage cache v3 valid & not cleared on logout?"}:::decision
     AXIOS_CALL --> CHECK_CACHE
 
-    CHECK_CACHE -->|YES: Valid Cache| RETURN_CACHE["Return Cached Response Immediately\n(0ms Network Latency Adapter)"]:::process
-    CHECK_CACHE -->|NO: Expired / First Load| SEND_REQ["Send HTTP Request to Backend Nginx (Port 8000)"]:::process
+    CHECK_CACHE -->|YES: Instant Hydrate| RETURN_CACHE["Hydrate UI Immediately while Revalidating"]:::process
+    CHECK_CACHE -->|NO: Fresh Fetch| SEND_REQ["Send HTTP Request via Vite Proxy (:5174) -> Go API (:8001)"]:::process
 
-    SEND_REQ --> PHP_CONTROLLER["SystemOverviewController:__invoke()"]:::process
-    PHP_CONTROLLER --> DB_QUERIES["Execute Aggregation SQL Queries:\n- COUNT(*) FROM projects, repositories, targets\n- COUNT(*) FROM findings WHERE severity = ...\n- COUNT(*) FROM scan_jobs WHERE status IN ('queued','running')\n- COUNT(*) FROM jobs, failed_jobs"]:::process
+    SEND_REQ --> PHP_CONTROLLER["OverviewHandler.GetOverview() (Go + GORM)"]:::process
+    PHP_CONTROLLER --> DB_QUERIES["Execute Aggregation SQL Queries:\n- COUNT(*) FROM projects, repositories, targets\n- COUNT(*) FROM findings WHERE severity = ...\n- Real findings_timeline GROUP BY DATE(created_at)\n- COUNT(*) FROM scan_jobs WHERE status IN ('queued','running')"]:::process
 
-    DB_DATA[("Database: secsys-mysql")]:::database
+    DB_DATA[("Database: secsys-mysql (:3307)")]:::database
     DB_QUERIES --> DB_DATA
     DB_DATA --> PHP_CONTROLLER
 
-    PHP_CONTROLLER --> RET_JSON["Return JSON Response:\n{ product, principles, counts, queue_telemetry, scan_profiles }"]:::process
-    RET_JSON --> SAVE_CACHE["Save Response to in-memory Cache Map\n(with timestamp)"]:::process
+    PHP_CONTROLLER --> RET_JSON["Return JSON Response (Cache-Control: no-store):\n{ product, counts, findings_timeline, queue_telemetry, scan_profiles }"]:::process
+    RET_JSON --> SAVE_CACHE["Update tameng_soc_dashboard_cache_v3\n(Cleared automatically on Logout)"]:::process
     RETURN_CACHE --> RENDER_UI["DashboardView.vue Reactive Computation:"]:::process
     SAVE_CACHE --> RENDER_UI
 
@@ -1263,12 +1255,13 @@ Basis data TAMENG menggunakan **MySQL 8.4** (`secsys-mysql`), mengelola **39 tab
 
 # BAGIAN 10 — AUTHENTICATION & AUTHORIZATION
 
-## 10.1 Mekanisme Login, Lockout & Histori Sandi (Golang Core + Redis Session Bridge)
+## 10.1 Mekanisme Login, Lockout, Anti-Enumerasi & Hardening Sesi (100% Native Golang)
 
-TAMENG menerapkan standar keamanan autentikasi ketat untuk melindungi platform dari serangan credential stuffing, brute force, dan eskalasi hak akses, yang telah dimigrasikan ke **Golang Native Auth Engine** (Port 8001):
-* **Golang Authentication Service**: Seluruh alur otentikasi primer (`/api/login`, `/sanctum/csrf-cookie`, `/api/user`, `/api/logout`, `/api/forgot-password`, `/api/reset-password`) dilayani secara native oleh microservice Golang (`tameng-go.service`).
-* **Session Management**: Go menerbitkan cookie `secsys_session` (`HttpOnly`, `Path=/`, `SameSite=Lax`) yang mereferensikan key Redis `session:<uuid>`. Jika opsi *Remember Me* dicentang, session berlaku selama **30 hari**; jika tidak, berlaku selama **24 jam**.
-* **Laravel Session Interoperability**: Middleware `AuthenticateFromGoSession.php` di sisi Laravel membaca cookie `secsys_session` langsung dari header HTTP mentah, mengambil token pengguna dari Redis, dan mengotentikasi user ke guard `Auth::user()` dan `Auth::guard('sanctum')`, sehingga endpoint Laravel yang belum dimigrasi tetap terlindungi tanpa kendala 401 Unauthorized.
+TAMENG menerapkan standar keamanan autentikasi ketat untuk melindungi platform dari serangan credential stuffing, brute force, account enumeration, dan post-logout page exposure, seluruhnya dijalankan secara native di **Golang Core** (`tameng-go.service` Port `8001`):
+* **Golang Native Auth Service**: Seluruh alur autentikasi (`/api/login`, `/sanctum/csrf-cookie`, `/api/user`, `/api/logout`, `/api/forgot-password`, `/api/reset-password`) dilayani secara tunggal oleh `AuthHandler` & `AuthService` (`backend-go/internal/handlers/auth_handler.go`, `internal/services/auth_service.go`).
+* **Session Management & Active-Session Enforcement**: Go menerbitkan cookie `secsys_session` (`HttpOnly`, `Path=/`, `Secure` otomatis mengikuti `SESSION_COOKIE_SECURE` / TLS / `X-Forwarded-Proto: https`) yang mereferensikan key Redis `session:<uuid>` (TTL **30 hari** jika *Remember Me* aktif, atau **24 jam** standar). Pada setiap request terproteksi, `AuthRequired` memvalidasi status akun tetap `active` dan tidak terkunci (`locked_until`); jika akun dinonaktifkan/dikunci saat sesi masih hidup, sesi segera dicabut dan mengembalikan HTTP 401.
+* **Post-Logout & BFCache Protection (`BUG-002` / `SEC-002`)**: Backend mengirimkan header `Cache-Control: no-store, no-cache, must-revalidate, private, max-age=0`, `Pragma: no-cache`, dan `Expires: 0`. Frontend (`useAuth.ts`, `router/index.ts`, `App.vue`) membersihkan cache dashboard `localStorage`, menandai `sessionStorage.tameng_logged_out`, melakukan redirect via `window.location.replace('/login')`, serta memvalidasi ulang sesi pada event `pageshow` (BFCache) dan `popstate` (tombol Back browser).
+* **Anti-Enumerasi & Propagasi Error SMTP Jujur (`SEC-001` / `BUG-001`)**: `POST /api/forgot-password` menerapkan *timing floor* `350ms` dan pesan respons generik seragam untuk email terdaftar maupun tidak terdaftar. OTP plaintext tidak pernah dicatat ke log server, dan jika pengiriman SMTP gagal, token yang gagal dikirim langsung dihapus dari `password_reset_tokens` serta API mengembalikan **HTTP 503**.
 * **Proteksi Brute Force Lockout**: Maksimal 5 kali kegagalan berturut-turut menyebabkan akun dikunci selama **15 menit** (`locked_until`). Super Admin dapat membuka blokir akun sewaktu-waktu melalui tombol **Buka Kunci** (`POST /api/users/{id}/unlock`).
 * **Kebijakan Histori Sandi**: Melarang pemakaian ulang salah satu dari 3 kata sandi terakhir yang pernah digunakan (diperiksa via `password_histories`).
 * **Multi-Tenancy Project Scoping**: Melalui tabel `project_user`, pengguna dapat didelegasikan ke proyek spesifik dengan level akses `lead`, `analyst`, `developer`, atau `viewer`.
@@ -1277,7 +1270,7 @@ TAMENG menerapkan standar keamanan autentikasi ketat untuk melindungi platform d
 
 ## 10.2 Visual Flowchart: Autentikasi, Lockout & RBAC Multi-Tenancy (13.7)
 
-Flowchart berikut memetakan logika autentikasi, mitigasi brute-force, dan otorisasi role berbasis middleware `EnsureRole`:
+Flowchart berikut memetakan logika autentikasi, mitigasi brute-force, validasi status sesi aktif, dan otorisasi role di `AuthHandler` & `AuthRequired` Go:
 
 ```mermaid
 flowchart TD
@@ -1289,41 +1282,41 @@ flowchart TD
 
     USER_LOGIN(["User Enters Email & Password\n(POST /api/login)"]):::startEnd
 
-    FIND_USER["AuthController:login()\nQuery: User::where('email', $email)->first()"]:::process
+    FIND_USER["AuthService.Login() (Go + GORM)\nQuery: SELECT * FROM users WHERE email = ?"]:::process
     CHECK_LOCKOUT{"User exists AND\nlocked_until > now()?"}:::decision
 
     USER_LOGIN --> FIND_USER
     FIND_USER --> CHECK_LOCKOUT
 
-    CHECK_LOCKOUT -->|YES: Account Locked| LOG_BLOCKED["AuthenticationLog::create('blocked', 'account_locked')\nAuditLogger::record('auth.login', 'blocked')"]:::denied
+    CHECK_LOCKOUT -->|YES: Account Locked| LOG_BLOCKED["Insert authentication_logs ('blocked', 'account_locked')\nAuditService.Record('auth.login', 'blocked')"]:::denied
     LOG_BLOCKED --> RET_LOCKED(["422: Account Temporarily Locked\n(Try again in X minutes)"]):::denied
 
-    CHECK_LOCKOUT -->|NO: Unlocked / Normal| ATTEMPT_AUTH{"Auth::attempt(credentials, remember)"}:::decision
+    CHECK_LOCKOUT -->|NO: Unlocked / Normal| ATTEMPT_AUTH{"bcrypt.CompareHashAndPassword()"}:::decision
 
     ATTEMPT_AUTH -->|NO: Invalid Password| INC_ATTEMPTS["failed_login_attempts++"]:::process
     INC_ATTEMPTS --> CHECK_THRESHOLD{"failed_attempts >= 5?"}:::decision
 
-    CHECK_THRESHOLD -->|YES: Threshold Exceeded| LOCK_ACC["locked_until = now()->addMinutes(15)\nAuthenticationLog::create('locked')\nAuditLogger::record('auth.login', 'failed')"]:::denied
+    CHECK_THRESHOLD -->|YES: Threshold Exceeded| LOCK_ACC["locked_until = now + 15m\nInsert authentication_logs ('locked')\nAuditService.Record('auth.login', 'failed')"]:::denied
     LOCK_ACC --> RET_LOCKED
 
-    CHECK_THRESHOLD -->|NO: < 5 attempts| LOG_FAIL["AuthenticationLog::create('failed')\nAuditLogger::record('auth.login', 'failed')"]:::denied
-    LOG_FAIL --> RET_INVALID(["422: Invalid Credentials"]):::denied
+    CHECK_THRESHOLD -->|NO: < 5 attempts| LOG_FAIL["Insert authentication_logs ('failed')\nAuditService.Record('auth.login', 'failed')"]:::denied
+    LOG_FAIL --> RET_INVALID(["422: Email atau kata sandi tidak valid."]):::denied
 
     ATTEMPT_AUTH -->|YES: Credentials Valid| CHECK_STATUS{"User status == 'active'?"}:::decision
-    CHECK_STATUS -->|NO: Inactive / Suspended| RET_INACTIVE(["422: Account is Inactive\n(Contact SOC Admin)"]):::denied
+    CHECK_STATUS -->|NO: Inactive / Suspended| RET_INACTIVE(["422: Akun tidak aktif\n(Hubungi Admin SOC)"]):::denied
 
-    CHECK_STATUS -->|YES: Active Account| SUCCESS_LOGIN["Reset failed_login_attempts = 0\nClear locked_until = null\nUpdate last_login_at = now(), last_login_ip = request->ip()\nSession::regenerate() & XSRF-TOKEN"]:::process
+    CHECK_STATUS -->|YES: Active Account| SUCCESS_LOGIN["Reset failed_login_attempts = 0, locked_until = NULL\nStore session:<uuid> in Redis (24h / 30d)\nSet HttpOnly secsys_session & XSRF-TOKEN Cookies"]:::process
 
-    SUCCESS_LOGIN --> DB_AUTH_SUCCESS[("Tabel: authentication_logs\nstatus = 'success'\nTabel: users (last_login_at)")]:::database
+    SUCCESS_LOGIN --> DB_AUTH_SUCCESS[("Tabel: authentication_logs ('success')\nRedis: session:<uuid>")]:::database
     DB_AUTH_SUCCESS --> RET_SESSION(["200 OK: Return Authenticated User & Role"]):::startEnd
 
-    subgraph RBAC_SCOPING ["Subsequent API Calls: EnsureRole & Multi-Tenancy Scoping"]
-        REQ_API["API Request (e.g. POST /api/scan-jobs)"]:::process
-        ROLE_CHECK{"EnsureRole Middleware:\nuser->role in allowed_roles?"}:::decision
-        FORBIDDEN(["403 Forbidden"]):::denied
+    subgraph RBAC_SCOPING ["Subsequent API Calls: AuthRequired & Multi-Tenancy Scoping"]
+        REQ_API["API Request (Cache-Control: no-store)"]:::process
+        ROLE_CHECK{"AuthRequired Middleware:\nRedis session valid & user active/unlocked?"}:::decision
+        FORBIDDEN(["401 Unauthorized / 403 Forbidden"]):::denied
 
-        PROJECT_SCOPE{"User is Super/Security Admin OR\nProject in user->projects() pivot?"}:::decision
-        ALLOW_ACCESS(["Proceed to Controller Business Logic"]):::startEnd
+        PROJECT_SCOPE{"User is Super/Security Admin OR\nProject in user project_user pivot?"}:::decision
+        ALLOW_ACCESS(["Proceed to Go Handler Business Logic"]):::startEnd
     end
 
     RET_SESSION --> REQ_API
@@ -1486,8 +1479,8 @@ flowchart TD
     CHECK_PULL -->|YES: Pull Success| MARK_AVAILABLE
     CHECK_PULL -->|NO: Network Timeout| MARK_STANDBY
 
-    subgraph BULK_SYNC ["Automated Bulk Sync CLI Command"]
-        CLI_COMMAND["Artisan Command: php artisan engine:sync-images\n(Sync all 20 engines in sequence)"]:::process
+    subgraph BULK_SYNC ["Automated Bulk Sync API Endpoint"]
+        CLI_COMMAND["POST /api/security/engines/sync (EngineHandler.SyncAll)\nVerifikasi seluruh 20 Docker engine image secara otomatis"]:::process
     end
 
     CLI_COMMAND --> ASYNC_PULL
@@ -1497,11 +1490,11 @@ flowchart TD
 
 # BAGIAN 13 — LOGGING & OBSERVABILITY
 
-Sistem observability TAMENG terdiri atas:
-1. **Application Error & Info Logs**: Disimpan di `/var/www/html/storage/logs/laravel.log` menggunakan channel `stack` (daily rotation).
-2. **Container Engine Execution Logs**: Setiap kontainer scanner menghasilkan stdout/stderr yang dicatat oleh Docker daemon dan ditangkap oleh `Symfony\Component\Process\Process` untuk disimpan sebagai raw artifact di disk.
-3. **Queue Worker Telemetry**: `SystemOverviewController` memantau tabel `jobs` dan `failed_jobs`. Jika $N_{\text{failed}} > 0$, label dashboard berubah menjadi status peringatan (*warning*).
-4. **Web Server Access Logs**: Nginx mencatat IP sumber, response time, dan status HTTP di `/var/log/nginx/access.log`.
+Sistem observability TAMENG (Pure Go + Systemd) terdiri atas:
+1. **Application & Scanner Runtime Logs**: Dicatat secara terstruktur oleh `tameng-go.service` melalui **systemd journald** (`journalctl -u tameng-go.service -f`) — mencakup request HTTP Gin, progres 20 engine scanner, Cloudflare Dual-Agent audit, serta error SMTP (tanpa pernah mencatat OTP plaintext).
+2. **Container Engine Execution Output**: Setiap kontainer scanner menghasilkan laporan JSON/JSONL/SARIF di `SECSYS_ENGINE_OUTPUT_ROOT` (`/tmp/tameng-scan/<job_id>/<engine>/`) dan ringkasan `exit_code`, `command_spec`, serta `runtime_metrics` (`duration_ms`, `finding_count`) disimpan pada tabel `scan_runs`.
+3. **Worker & Queue Telemetry**: `OverviewHandler` memantau `scan_jobs` aktif/antre (`queued`, `running`) dan Watchdog Go otomatis memulihkan job yang terjebak > 2 menit.
+4. **Frontend Dev/Proxy Logs**: Dicatat melalui `journalctl -u tameng-tabler.service -f`.
 
 ---
 
@@ -1509,17 +1502,18 @@ Sistem observability TAMENG terdiri atas:
 
 ## 14.1 Skenario Kegagalan Nyata
 
-1. **Database Mati**: API mengembalikan 503 degraded pada `/api/health`, dan frontend menampilkan toast koneksi gagal.
-2. **Workspace Sync Error**: Git clone gagal melempar exception; job ditandai `failed` dengan alasan `WORKSPACE_SYNC_FAILED`, dicatat ke `audit_logs` tanpa menggugurkan worker process.
-3. **Container Scanner Timeout**: `Process::setTimeout()` mematikan container; `ScanRun` ditandai `failed` dengan exit code `124`/`137`, rencana scan berlanjut ke engine berikutnya.
-4. **Scope / Engine Denied**: `ExecutionGateway` segera menolak dengan `reason_code = 'ENGINE_NOT_ALLOWED'`; `ScanRun` ditandai `denied` dan eksekusi dihentikan seketika.
-5. **Webhook / Email SMTP Failure**: Kesalahan pengiriman dicatat dalam `Log::warning`, proses scan job utama tetap sukses.
+1. **Database Mati**: Go API mengembalikan error koneksi database dan frontend menampilkan pesan gangguan layanan.
+2. **Workspace Sync Error**: Kegagalan git clone atau direktori tidak ditemukan menandai `ScanRun` gagal tanpa menggugurkan goroutine worker utama.
+3. **Container Scanner Timeout**: `context.WithTimeout` (mengacu `SECSYS_ENGINE_TIMEOUT_SECONDS`, default `600` detik) menghentikan container; `ScanRun` ditandai `failed`, lalu rencana scan tetap berlanjut ke engine berikutnya.
+4. **Pembatalan Scan Instan**: Saat user menekan **Batalkan** (`POST /api/scan-jobs/:id/cancel`), loop eksekusi di `scanner_runner.go` memeriksa status DB sebelum setiap engine dan langsung menghentikan sisa eksekusi.
+5. **SMTP Failure (Forgot Password)**: `AuthService.ForgotPassword` langsung menghapus token yang gagal terkirim dan mengembalikan **HTTP 503** agar UI menampilkan banner kesalahan jujur (tidak lagi menampilkan banner sukses palsu).
+6. **Gemini API Rate Limit (HTTP 429)**: `AIDeepScanner` menerapkan retry/exponential backoff serta fallback model otomatis (`gemini-3.5-flash-lite` → `gemini-flash-lite-latest` → `gemini-2.5-flash-lite`) dan fallback heuristik pada `AiRemediationService`.
 
 ---
 
 ## 14.2 Visual Flowchart: Resiliensi Sistem & Error Handling (13.9)
 
-Flowchart berikut memetakan penanganan kesalahan terstruktur di seluruh lapisan sistem:
+Flowchart berikut memetakan penanganan kesalahan terstruktur di seluruh lapisan sistem Go:
 
 ```mermaid
 flowchart TD
@@ -1530,10 +1524,10 @@ flowchart TD
     classDef error fill:#450a0a,stroke:#f87171,stroke-width:2px,color:#fef2f2;
     classDef success fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ecfdf5;
 
-    OP_START(["System Operation / Pipeline Step"]):::startEnd
+    OP_START(["System Operation / Pipeline Step (tameng-go.service)"]):::startEnd
 
-    EXEC_STEP["Execute Operation\n(Clone Repo / Run Scanner / Ingest / Deliver Webhook)"]:::process
-    CHECK_ERR{"Exception Thrown or Process Failed?"}:::decision
+    EXEC_STEP["Execute Operation\n(Clone Repo / Run Docker Engine / Dual-Agent AI / SMTP / Webhook)"]:::process
+    CHECK_ERR{"Error Returned or Process Failed?"}:::decision
 
     OP_START --> EXEC_STEP
     EXEC_STEP --> CHECK_ERR
@@ -1543,26 +1537,25 @@ flowchart TD
 
     CHECK_ERR -->|YES: Error Occurred| CATCH_TYPE{"Error Classification"}:::decision
 
-    CATCH_TYPE -->|Type A: Workspace Git Sync Fail| HANDLE_SYNC["Catch Throwable in RunScanJob\n1. ScanJob->status = 'failed'\n2. failure_reason = WORKSPACE_SYNC_FAILED\n3. AuditLogger::recordSystem('repository.workspace.sync_auto', 'failed')"]:::error
+    CATCH_TYPE -->|Type A: Workspace / Engine Fail| HANDLE_SYNC["Handle in scanner.Runner.processJob()\n1. ScanRun.Status = 'failed', FailureReason recorded\n2. Increment FailedEngineCount\n3. Proceed to next engine in plan"]:::error
 
-    CATCH_TYPE -->|Type B: Scanner Process Timeout| HANDLE_TIMEOUT["Catch ProcessTimeoutException\n1. Kill Container via Process::stop()\n2. ScanRun->status = 'failed' (Exit 124)\n3. Set coverage_pass = false\n4. Proceed to Next Planned Engine"]:::error
+    CATCH_TYPE -->|Type B: Scanner Context Timeout| HANDLE_TIMEOUT["context.WithTimeout Expired\n1. Terminate Docker Container\n2. ScanRun.Status = 'failed'\n3. Watchdog protects orphaned running jobs"]:::error
 
-    CATCH_TYPE -->|Type C: Policy Gate Rejection| HANDLE_GATE["ExecutionGateway Rejection\n1. ScanRun->status = 'denied'\n2. Record PolicyDecision to database\n3. Halt ScanJob execution immediately"]:::error
+    CATCH_TYPE -->|Type C: SMTP Failure (Forgot Password)| HANDLE_GATE["AuthService.ForgotPassword()\n1. Delete undelivered password_reset_tokens row\n2. Log sanitized SMTP error to journald (NO OTP)\n3. Return HTTP 503 to Frontend"]:::error
 
-    CATCH_TYPE -->|Type D: Notification / SMTP Error| HANDLE_NOTIF["Catch Throwable in WebhookNotificationService\n1. Log::warning('Gagal kirim webhook')\n2. Do NOT break ScanJob status (Remain completed)"]:::error
+    CATCH_TYPE -->|Type D: Gemini 429 / AI Timeout| HANDLE_NOTIF["AIDeepScanner / AiRemediationService\n1. Exponential Backoff & Model Fallback\n2. Heuristic Remediation Fallback\n3. Do NOT break ScanJob completion"]:::error
 
-    CATCH_TYPE -->|Type E: Database Connection Drop| HANDLE_DB["PDOException Caught\n1. Log to storage/logs/laravel.log\n2. HealthController flags degraded (503)\n3. Frontend renders error toast"]:::error
+    CATCH_TYPE -->|Type E: Database Connection Drop| HANDLE_DB["GORM / MySQL Error Caught\n1. Log to journalctl -u tameng-go.service\n2. Return HTTP 500/503 JSON error\n3. Frontend renders high-contrast alert-danger"]:::error
 
-    HANDLE_SYNC --> DB_LOG_A[("Tabel: scan_jobs &\naudit_logs")]:::database
+    HANDLE_SYNC --> DB_LOG_A[("Tabel: scan_runs &\nscan_jobs")]:::database
     HANDLE_TIMEOUT --> DB_LOG_B[("Tabel: scan_runs &\nscan_jobs")]:::database
-    HANDLE_GATE --> DB_LOG_C[("Tabel: policy_decisions &\naudit_logs")]:::database
-    HANDLE_NOTIF --> FILE_LOG_D[("File: storage/logs/laravel.log")]:::database
+    HANDLE_GATE --> FILE_LOG_D[("Systemd Journald:\ntameng-go.service")]:::database
+    HANDLE_NOTIF --> FILE_LOG_D
     HANDLE_DB --> FILE_LOG_D
 
-    DB_LOG_A --> OP_HALT(["Graceful Failure / Alert Analyst"]):::startEnd
+    DB_LOG_A --> OP_END
     DB_LOG_B --> OP_END
-    DB_LOG_C --> OP_HALT
-    FILE_LOG_D --> OP_END
+    FILE_LOG_D --> OP_HALT(["Graceful Failure / Alert Analyst"]):::startEnd
 ```
 
 ---
@@ -1573,41 +1566,39 @@ Sebagai platform keamanan siber, TAMENG menerapkan arsitektur pertahanan berlapi
 
 | Lapisan Keamanan | Mekanisme & Implementasi Aktual | Status Verifikasi |
 | :--- | :--- | :---: |
-| **Network Boundary** | Kontainer engine scanner SAST/Secret/IaC berjalan dengan opsi `--network none`. Tidak ada koneksi keluar yang diizinkan selama membaca source code. | 🟢 Implemented |
-| **Filesystem Isolation**| Repositori host di-mount dengan flag `:ro` (Read-Only). Scanner tidak dapat mengubah, menghapus, atau menginjeksi malware ke dalam source code target. | 🟢 Implemented |
-| **Docker Socket Proxy**| Kontainer backend mengakses `/var/run/docker.sock` untuk membuat scanner kontainer baru secara efemeral (*ephemeral containers*) yang langsung dihapus usai eksekusi (`--rm`). | 🟢 Implemented |
-| **SQL Injection** | Seluruh query database menggunakan Eloquent ORM dan PDO Parameter Binding. Tidak ada konkatenasi query string mentah. | 🟢 Implemented |
-| **Cross-Site Scripting** | Vue 3 auto-escaping pada seluruh template rendering teks. Input HTML pada laporan disanitasi. | 🟢 Implemented |
-| **CSRF Protection** | Menggunakan cookie `XSRF-TOKEN` Sanctum dengan validasi otomatis pada mutasi POST, PUT, dan DELETE. | 🟢 Implemented |
-| **Credential Encryption**| Password target `form_login` disimpan dalam database terenkripsi menggunakan Laravel `Crypt::encryptString` (AES-256-CBC). | 🟢 Implemented |
-| **Secret Redaction** | Gitleaks adapter menyamarkan string sensitif (`[REDACTED]`) sebelum disimpan ke tabel `findings`. | 🟢 Implemented |
-| **Immutable Decision** | Tabel `policy_decisions` bersifat append-only, tidak menyediakan endpoint API untuk update atau delete. | 🟢 Implemented |
+| **Network Boundary** | Kontainer engine scanner SAST/Secret/SBOM/Mobile (`gitleaks`, `trufflehog`, `syft`, `hadolint`, `mobsf`) berjalan dengan opsi `--net=none` dan `--security-opt=no-new-privileges`. | 🟢 Implemented |
+| **Filesystem Isolation**| Repositori host di-mount dengan flag `:ro` (Read-Only). Scanner tidak dapat mengubah atau menghapus source code target. | 🟢 Implemented |
+| **Ephemeral Containers**| `tameng-go.service` menjalankan seluruh 20 engine sebagai kontainer efemeral (`docker run --rm`) dengan pembatasan `--cpus` dan `-m` memory limit. | 🟢 Implemented |
+| **SQL Injection** | Seluruh query database menggunakan GORM Prepared Statements / Parameterized Queries tanpa konkatenasi query mentah. | 🟢 Implemented |
+| **Cross-Site Scripting** | Vue 3 auto-escaping pada seluruh template rendering teks di `frontend-tabler/`. | 🟢 Implemented |
+| **CSRF & Session Security** | Cookie `secsys_session` (`HttpOnly`, `Secure` via `SESSION_COOKIE_SECURE`/TLS) + `XSRF-TOKEN`, validasi status aktif di setiap request, dan header `Cache-Control: no-store`. | 🟢 Implemented |
+| **Anti-Enumeration & OTP Hygiene** | `POST /api/forgot-password` menerapkan timing floor `350ms`, respons generik, tanpa log OTP plaintext, dan penghapusan token otomatis bila SMTP gagal. | 🟢 Implemented |
+| **Secret Redaction** | Parser Gitleaks & TruffleHog di `normalizer.go` menyamarkan seluruh raw secret (`[REDACTED]` / `abc***xyz`) sebelum disimpan ke tabel `findings`. | 🟢 Implemented |
+| **Dual-Agent Verification** | Cloudflare Dual-Agent (`ai_scanner.go`) membantah *false positive* scanner statis melalui fase Verifier independen sebelum temuan disajikan ke analis SOC. | 🟢 Implemented |
 
 ---
 
 # BAGIAN 16 — ALUR END-TO-END
 
-Berikut adalah 3 skenario operasional nyata di dalam TAMENG:
+Berikut adalah skenario operasional nyata di dalam TAMENG (Pure Go):
 
 ## Skenario 1 — Pemindaian Otomatis via Git Push Webhook
 
 ```text
-Developer Git Push -> Webhook Ingestion -> Gate Approval -> Multi-Engine Runner -> Normalisasi & Alert
+Developer Git Push -> GitWebhookHandler (:8001) -> ScanJob Queued -> Go Runner (20 Engines + Dual-Agent) -> Normalisasi & Alert
 ```
 1. Developer melakukan `git push` commit baru ke repositori `https://github.com/company/core-api.git`.
-2. GitHub Webhook mengirim payload HTTP POST ke `https://tameng.local/api/webhooks/git`.
-3. `GitWebhookController.php` memvalidasi payload, mendeteksi URL repositori, dan mencocokkannya dengan tabel `repositories`.
-4. `AuthorizationGateway.php` memverifikasi bahwa profil `source_code_scan` aktif dan target terverifikasi, lalu membuat `Authorization` dan `ScanJob` baru dengan status `queued`.
-5. `RunScanJob` diambil oleh worker di container `secsys-worker`.
-6. `RepositoryWorkspaceSyncer.php` mengeksekusi `git clone --depth 1` ke direktori host `/data/repository-workspaces/repo-1`.
-7. `EngineRunner.php` menjalankan engine secara berurutan di dalam kontainer Docker terisolasi:
-   * **Semgrep SAST**: mendeteksi potensi SQL Injection dan XSS.
-   * **Gitleaks**: memindai kebocoran private key / API token.
-   * **Trivy**: memindai kerentanan CVE pada berkas `composer.lock` / `package-lock.json`.
-8. Hasil mentah JSON scanner diparsing oleh `FindingNormalizer.php`.
-9. `FindingDeduplicator.php` menghitung fingerprint SHA-256 dan menyimpan 12 temuan baru ke tabel `findings`.
-10. `ReportGenerator.php` mengompilasi ringkasan laporan audit JSON.
-11. `WebhookNotificationService.php` mengirimkan rich alert embed ke Discord/Slack channel SOC: *"⚠️ Pemindaian SCAN-20260915-HOOK completed. Total: 12 Temuan (Kritis: 0, Tinggi: 3)"*.
+2. GitHub/GitLab Webhook mengirim payload HTTP POST ke `/api/webhooks/git`.
+3. `GitWebhookHandler.Handle` (`internal/handlers/git_webhook_handler.go`) memeriksa `SECSYS_GIT_WEBHOOK_AUTO_SCAN`, memverifikasi signature HMAC-SHA256 / token (`SECSYS_GIT_WEBHOOK_SECRET`), dan mencocokkan URL repositori di tabel `repositories`.
+4. Handler membuat `Authorization` dan `ScanJob` baru berstatus `queued` lalu mencatat jejak via `services.DispatchRunScanJob`.
+5. Goroutine `scanner.Runner.StartWorker` mengambil job tersebut dalam <= 3 detik.
+6. Runner meresolusi direktori workspace di `SECSYS_REPOSITORY_WORKSPACE_ROOT` (`/data/repository-workspaces/<id>-<name>`) atau mengeksekusi `git clone --depth 1`.
+7. `executeDockerEngine()` menjalankan engine sesuai rencana di kontainer Docker terisolasi:
+   * **Semgrep SAST** (+ custom rules `backend-go/rules/semgrep`), **Gitleaks**, **TruffleHog**, **Trivy** (dengan cache lokal `--skip-db-update`), **OSV**, **Syft**, **Hadolint**, **Checkov**, **Grype**, dsb.
+   * **Cloudflare Dual-Agent** melakukan *Cross-Verification* untuk temuan SAST/Secrets dan audit semantik mendalam (Recon → Hunter → Verifier).
+8. `parseFindings()` & `IngestFinding()` melakukan normalisasi dan deduplikasi SHA-256 ke tabel `findings` & `finding_evidences`.
+9. `CreateOrSyncReport()` menyinkronkan ringkasan laporan audit ke tabel `reports` (siap diunduh via `PDFService` Go `fpdf`).
+10. `sendWebhookAlert()` mengirimkan rich alert embed ke Discord/Slack SOC jika `TAMENG_WEBHOOK_URL` terkonfigurasi.
 
 ---
 
@@ -1647,24 +1638,15 @@ Developer Git Push -> Webhook Ingestion -> Gate Approval -> Multi-Engine Runner 
 
 1. **Commit Repositori Pengembang**:
    * Developer memperbarui kode dan menyertakan `Dockerfile` bertuliskan `FROM php:8.4.20-fpm-alpine` serta dependensi `package.json` bertuliskan `"brotli": "1.1.0"`.
-2. **Eksekusi Pemindaian Otomatis**:
-   * Git Webhook atau scan job manual memicu `RunScanJob`.
-   * `RepositoryDockerAdapter.php` secara otomatis me-mount host rules volume ke kontainer Semgrep:
-     `-v /opt/tameng/tameng/backend/storage/app/private/rules/semgrep:/rules:ro`
-   * `SemgrepAdapter.php` menjalankan engine dengan parameter `--config /rules`.
-3. **Pendeteksian & Ekstraksi Metadata**:
-   * Aturan Semgrep kustom mendeteksi:
-     - `tameng.cve-2026-109618.unpatched-php-dockerfile` (ERROR, CVSS 9.2).
-     - `tameng.cve-2026-111497.vulnerable-brotli-package` (WARNING, CVSS 8.6).
-   * Adapter mengekstrak atribut `metadata.cve` dan `metadata.cvss` lalu menyimpannya ke tabel `findings`.
+2. **Eksekusi Pemindaian Otomatis di Go**:
+   * Git Webhook atau scan job manual membuat `ScanJob` yang langsung diambil oleh `scanner.Runner` (`internal/scanner/scanner_runner.go`).
+   * `executeDockerEngine("semgrep", ...)` secara otomatis me-mount host rules volume ke kontainer Semgrep:
+     `-v /opt/tameng/tameng/backend-go/rules/semgrep:/rules:ro` dengan argumen `--config=/rules`.
+3. **Pendeteksian, Verifikasi Dual-Agent & Ekstraksi Metadata**:
+   * Aturan Semgrep kustom mendeteksi `tameng.cve-2026-109618.unpatched-php-dockerfile` dan `tameng.cve-2026-111497.vulnerable-brotli-package`, lalu diverifikasi oleh Cloudflare Dual-Agent (`VerifyExternalFindings`) dan disimpan ke tabel `findings`.
 4. **Analisis Panduan Mitigasi AI**:
    * Analis SOC membuka modal detail temuan di dashboard dan mengklik tab **AI Remediation Guidance** (`GET /api/findings/{id}/ai-remediation`).
-   * `AiRemediationService.php` mengenali referensi `CVE-2026-109618` dan mengaktifkan modul `cve_2026_php2shell`.
-   * Sistem menyajikan:
-     - **Akar Masalah**: Fragmentasi buffer alokasi `zend_mm_heap` dan stale worker thread retention.
-     - **Code Diff Patch**: Perubahan ke `FROM php:8.4.27-fpm-alpine` dan injeksi konfigurasi `php.ini` (`expose_php = Off`, `opcache.memory_consumption = 256`).
-     - **Checklist Kepatuhan**: 5 langkah mitigasi operasional tim DevOps.
-     - **Verifikasi CLI**: Perintah `php -v && php -i | grep -i "Zend Memory Manager"`.
+   * `AiRemediationService` (`internal/services/ai_remediation_service.go`) memadukan Google Gemini LLM, memori sinaptik NeuroLink, dan fallback heuristik untuk menyajikan akar masalah, code diff patch, checklist mitigasi, dan perintah verifikasi CLI.
 5. **Penyelesaian Triage**:
    * Analis memperbarui status temuan ke `in_progress`, melampirkan diff perbaikan ke tim engineer, dan menutup insiden pasca pemindaian ulang verifikasi.
 
@@ -1674,112 +1656,97 @@ Developer Git Push -> Webhook Ingestion -> Gate Approval -> Multi-Engine Runner 
 
 1. **Inisiasi Pemeriksaan Kesehatan Engine**:
    * Administrator SOC membuka antarmuka Registri Mesin Keamanan (`http://localhost:5174/engines`).
-   * Halaman frontend memanggil `GET /api/engines` untuk menampilkan katalog 20 mesin pemindai keamanan.
+   * Halaman frontend memanggil `GET /api/security/engines` untuk menampilkan katalog 20 mesin pemindai keamanan.
 2. **Pengecekan Cache Docker Daemon**:
    * Admin menekan tombol **"Cek Image"** pada mesin pemindai (misalnya `codeql` atau `trufflehog`).
-   * Kontroler backend `SecurityEngineController::healthCheck` mengeksekusi `docker image inspect <image>` memanfaatkan hak akses soket host group `docker_host` (GID 983).
+   * Handler Go `EngineHandler.HealthCheck` (`internal/handlers/engine_handler.go`) mengeksekusi `docker image inspect <image>` langsung pada host Docker daemon.
 3. **Penetapan Status STANDBY (Non-Destruktif)**:
-   * Jika image belum diunduh ke cache lokal, backend tidak mendegradasi mesin secara buta, melainkan menandai `status = 'STANDBY'`.
-   * Frontend menangkap respons informatif dan menampilkan badge netral serta memunculkan tombol **"Tarik Image"**.
+   * Jika image belum diunduh ke cache lokal, backend menandai `status = 'STANDBY'` (bukan `DEGRADED`) dan memunculkan tombol **"Tarik Image"**.
 4. **Penarikan Image Interaktif**:
-   * Admin menekan tombol **"Tarik Image"**.
-   * Endpoint `POST /api/engines/{id}/pull-image` dipanggil, mengubah status mesin menjadi `UPDATING`.
-   * Kontainer backend mengeksekusi `docker pull <image>` di latar belakang.
-   * Setelah selesai, status mesin otomatis berubah menjadi **`AVAILABLE`** (badge hijau) dan siap mengeksekusi pemindaian secara optimal.
+   * Admin menekan tombol **"Tarik Image"** (`POST /api/security/engines/:id/pull-image`).
+   * `EngineHandler.PullImage` mengubah status menjadi `UPDATING` dan menjalankan `docker pull <image>`. Setelah selesai, status berubah menjadi **`AVAILABLE`** (badge hijau).
 
 ---
 
 # BAGIAN 17 — FILE & COMPONENT MAP
 
-Berikut adalah pemetaan file utama sistem TAMENG untuk mempermudah navigasi teknis developer:
+Berikut adalah pemetaan file utama sistem TAMENG (**100% Pure Go Backend + Vue 3 Tabler Frontend**):
 
-| Komponen | File Path Aktual | Class / Function Utama | Tanggung Jawab Teknis |
+| Komponen | File Path Aktual | Struct / Function Utama | Tanggung Jawab Teknis |
 | :--- | :--- | :--- | :--- |
-| **Router Backend** | `backend/routes/api.php` | Route Definitions | Mendefinisikan seluruh endpoint REST API dan middleware guard |
-| **Auth Controller**| `backend/app/Http/Controllers/Api/AuthController.php` | `login()`, `forgotPassword()` | Autentikasi sesi Sanctum, brute force lockout, SMTP mailer |
-| **User Controller**| `backend/app/Http/Controllers/Api/UserManagementController.php` | `index()`, `store()`, `unlock()` | Kelola user, histori sandi, scoping proyek, preferensi notif |
-| **Scan Controller**| `backend/app/Http/Controllers/Api/ScanJobController.php` | `store()`, `rerun()`, `process()` | Penerimaan scan job, evaluasi gate, dispatching queue |
-| **Finding Control**| `backend/app/Http/Controllers/Api/FindingController.php` | `index()`, `update()`, `aiRemediation()` | Penyajian temuan, triage status, panduan mitigasi AI |
-| **Report Control** | `backend/app/Http/Controllers/Api/ReportController.php` | `store()`, `downloadPdf()` | Kompilasi laporan audit JSON dan rendering unduhan PDF |
-| **Auth Gateway** | `backend/app/Services/AuthorizationGateway.php` | `decide()` | Validasi imutabel kepemilikan aset, profil, dan aturan scope |
-| **Exec Gateway** | `backend/app/Services/ExecutionGateway.php` | `decide()` | Pre-flight safety check sebelum container scanner dijalankan |
-| **Engine Runner** | `backend/app/Services/Engines/EngineRunner.php` | `execute()`, `storeRawArtifact()` | Orkestrasi Docker container scanner dan penyimpanan output |
-| **Engine Registry**| `backend/app/Services/Engines/EngineRegistry.php` | `all()`, `definitions()` | Definisi 20 engine keamanan, domain, dan safety controls |
-| **Deduplicator** | `backend/app/Services/Engines/Support/FindingDeduplicator.php` | `ingest()` | Deduplikasi fingerprint SHA-256 & multi-engine clustering |
-| **Normalizer** | `backend/app/Services/Engines/Support/UniversalFindingNormalizer.php`| `normalizeSeverity()`, `formatItem()` | Penyeragaman format temuan dari seluruh variasi scanner |
-| **Repo Adapter** | `backend/app/Services/Engines/Adapters/RepositoryDockerAdapter.php`| `buildRunCommand()`, `volumeMounts()` | Orkestrasi mount workspace source code dan mount `/rules:ro` |
-| **Custom Rules** | `backend/storage/app/private/rules/` | YAML Rule Definitions (Semgrep & Nuclei)| Penyimpanan persisten aturan deteksi kustom kerentanan 2026 |
-| **AI Remediation**| `backend/app/Services/AiRemediationService.php` | `generateGuidance()`, `buildCodePatch()`| Rekomendasi teknis mitigasi risiko, patch perbaikan & modul CVE 2026 |
-| **Queue Worker Job**| `backend/app/Jobs/RunScanJob.php` | `handle()` | Eksekutor utama pemindaian background dalam antrean worker |
-| **Audit Service** | `backend/app/Services/AuditLogger.php` | `record()`, `recordSystem()` | Pencatatan transaksi audit forensik ke tabel database |
-| **Webhook Service**| `backend/app/Services/WebhookNotificationService.php` | `notifyScanResult()` | Pengiriman notifikasi rich embed ke webhook Discord/Slack |
-| **Frontend Router**| `frontend/src/router/index.ts` | `createRouter()`, `beforeEach()` | Navigasi SPA, otentikasi route guard, role protection |
-| **Frontend API** | `frontend/src/services/api.js` | `axios.create()`, interceptors | HTTP client terpusat dengan cache in-memory 60 detik & CSRF |
-| **View Dashboard** | `frontend/src/views/DashboardView.vue` | Component `<DashboardView>` | Visualisasi skor postur keamanan, metrik counts, dan queue |
-| **View Findings** | `frontend/src/views/FindingsView.vue` | Component `<FindingsView>` | Filter temuan, modal investigasi, AI advisory viewer, triage |
-| **View My Scans** | `frontend/src/views/MyScanRequestsView.vue` | Component `<MyScanRequestsView>` | Portal pengajuan scan mandiri developer & polling progress |
+| **Entrypoint & Router Go** | `backend-go/cmd/server/main.go` | `main()` | Bootstrap config, DB/Redis, worker goroutine, dan seluruh route REST API Gin (`:8001`) |
+| **Konfigurasi Environment** | `backend-go/internal/config/config.go` | `LoadConfig()`, `GetEngineImage()` | Memuat `.env`, 20 `SECSYS_*_IMAGE`, runtime scanner, webhook, cookie secure & AI config |
+| **Auth Handler & Service** | `backend-go/internal/handlers/auth_handler.go`, `internal/services/auth_service.go` | `Login()`, `Logout()`, `ForgotPassword()` | Sesi Redis, lockout 15 menit, histori 3 sandi, anti-enumerasi 350ms, propagasi error SMTP 503 |
+| **Auth Middleware** | `backend-go/internal/middleware/auth_middleware.go` | `AuthRequired()`, `AuthOptional()` | Validasi cookie `secsys_session`, active-session check, `Cache-Control: no-store`, secure cookie |
+| **User Management** | `backend-go/internal/handlers/user_management_handler.go` | `List()`, `Store()`, `Unlock()`, `AssignProjects()` | Kelola user, buka kunci lockout, scoping proyek multi-tenancy |
+| **Dashboard Overview** | `backend-go/internal/handlers/overview_handler.go` | `GetOverview()` | Metrik KPI, `findings_timeline` aktual dari DB, dan telemetri antrean scan |
+| **Scan Job Handler** | `backend-go/internal/handlers/scan_job_handler.go` | `Store()`, `MyScanRequests()`, `Rerun()`, `Cancel()` | Pengajuan scan SOC & portal developer, pembatalan instan, dan pengulangan scan |
+| **Engine Registry Handler** | `backend-go/internal/handlers/engine_handler.go` | `List()`, `HealthCheck()`, `PullImage()`, `SyncAll()` | Manajemen 20 engine keamanan via `docker image inspect` / `docker pull` |
+| **Native Go Scanner Runner** | `backend-go/internal/scanner/scanner_runner.go` | `StartWorker()`, `processJob()`, `executeDockerEngine()` | Poller antrean 3s, Stale Watchdog 15s, eksekusi 20 Docker engine & mount custom rules |
+| **Normalizer & 20 Parsers** | `backend-go/internal/scanner/normalizer.go` | `IngestFinding()`, `Parse*Output()` | Deduplikasi SHA-256 & 19 parser output (JSON/JSONL/SARIF) + unit test di `normalizer_test.go` |
+| **Cloudflare Dual-Agent AI** | `backend-go/internal/scanner/ai_scanner.go` | `RunDeepAudit()`, `VerifyExternalFindings()` | Phase 1 Recon → Phase 2 Hunter → Phase 3 Verifier + Cross-Engine Verifier + Gemini 429 retry |
+| **Custom CVE-2026 Rules** | `backend-go/rules/{semgrep,nuclei}/cve-2026/` | 8 YAML Rules & Templates | Aturan kustom Semgrep & template Nuclei CVE-2026 yang di-mount read-only ke kontainer |
+| **AI Remediation Service** | `backend-go/internal/services/ai_remediation_service.go` | `GenerateGuidance()`, `callGeminiAPI()` | Rekomendasi remediasi berbasis Gemini LLM + NeuroLink Synapses + fallback heuristik |
+| **NeuroLink Service** | `backend-go/internal/services/neurolink_service.go` | `AutoLearnRemediation()`, `FindMatchingSynapses()` | Pembelajaran sinaptik otonom berkelanjutan dari temuan & solusi yang terverifikasi |
+| **Native PDF Service** | `backend-go/internal/services/pdf_service.go` | `GenerateReportPDF()` | Kompilasi laporan audit PDF berkecepatan tinggi berbasis `go-pdf/fpdf` |
+| **Git Webhook Handler** | `backend-go/internal/handlers/git_webhook_handler.go` | `Handle()` | Validasi `SECSYS_GIT_WEBHOOK_AUTO_SCAN` / HMAC-SHA256 & pemicu scan CI/CD otomatis |
+| **Queue Telemetry** | `backend-go/internal/services/queue_dispatcher.go` | `DispatchRunScanJob()` | Pencatatan audit job antrean format JSON native Go |
+| **Frontend Router** | `frontend-tabler/src/router/index.ts` | `createRouter()`, `beforeEach()` | Navigasi SPA, proteksi sesi pasca-logout (`tameng_logged_out`), dan RBAC |
+| **Frontend API & Auth** | `frontend-tabler/src/services/api.ts`, `src/composables/useAuth.ts` | `apiFetch()`, `checkAuth()`, `handleLogout()` | Fetch `no-store`, pembersihan cache dashboard logout, redirect `window.location.replace` |
+| **App Shell & BFCache** | `frontend-tabler/src/App.vue` | `pageshow` / `popstate` guard & WCAG CSS | Pencegahan kilasan halaman terproteksi saat tombol Back & kontras tinggi `alert-danger` Dark Mode |
+| **View Findings & Scans** | `frontend-tabler/src/views/FindingsView.vue`, `MyScanRequestsView.vue` | Badge Dual-Agent & Live Engine Plan | Triage temuan (`Confirmed / Needs Validation`), AI guidance modal, dan progress live 20 engine |
 
 ---
 
 # BAGIAN 18 — DEPENDENCY & INTEGRATION MAP
 
-Tabel berikut mendokumentasikan interkoneksi nyata antara TAMENG dengan dependensi dan layanan internal/eksternal:
+Tabel berikut mendokumentasikan interkoneksi nyata antara TAMENG (Pure Go) dengan dependensi internal/eksternal:
 
 | Source System | Direction | Target System | Protokol / Port | Tujuan Integrasi |
 | :--- | :---: | :--- | :--- | :--- |
-| **Client Browser** | $\longrightarrow$ | **secsys-frontend** | `HTTP / 8080` | Mengunduh bundle aplikasi SPA Vue 3 & aset statis |
-| **Client Browser** | $\longrightarrow$ | **secsys-backend-nginx** | `HTTP / 8000` | Memanggil REST API backend (`/api/*`) dengan cookie session |
-| **secsys-backend-nginx** | $\longrightarrow$ | **secsys-backend** | `FastCGI / 9000` | Meneruskan request PHP ke pool worker PHP-FPM |
-| **secsys-backend / worker** | $\longrightarrow$ | **secsys-mysql** | `TCP / 3306` (Host 3307) | Query & persistence data relasional menggunakan PDO MySQL |
-| **secsys-backend / worker** | $\longrightarrow$ | **secsys-redis** | `TCP / 6379` (Host 6380) | Penyimpanan cache cepat dan session driver Redis |
-| **secsys-worker** | $\longrightarrow$ | **Docker Host Daemon** | `Unix Domain Socket` (`/var/run/docker.sock`) | Menjalankan kontainer efemeral untuk 12 engine scanner |
-| **secsys-backend / worker** | $\longrightarrow$ | **Host Filesystem** | Mount Volume (`/data/repository-workspaces`) | Penyimpanan clone repositori git dan file binary target |
-| **secsys-backend** | $\longrightarrow$ | **Google SMTP Server** | `TCP / 587` (TLS) | Pengiriman email kode OTP reset password pengguna |
-| **secsys-worker** | $\longrightarrow$ | **External Webhook** | `HTTPS / 443` | Pengiriman notifikasi insiden pemindaian ke Discord / Slack |
-| **Git Repositories** | $\longrightarrow$ | **secsys-backend-nginx** | `HTTP / 8000` (`/api/webhooks/git`) | Penerimaan webhook push event dari GitHub / GitLab |
-| **TAMENG** | $\longleftrightarrow$ | **Wazuh Agent / Manager** | N/A | 🔴 *Not Implemented* (Tidak terhubung) |
-| **TAMENG** | $\longleftrightarrow$ | **n8n Automation** | N/A | 🔴 *Not Implemented* (Tidak terhubung) |
+| **Client Browser** | $\longrightarrow$ | **`tameng-tabler.service` (Vite)** | `HTTP / 5174` | Mengakses antarmuka SPA Vue 3 Tabler & meneruskan `/api/*` ke Go Backend |
+| **`tameng-tabler.service`** | $\longrightarrow$ | **`tameng-go.service` (Go API)** | `HTTP / 8001` (Loopback) | Reverse proxy seluruh REST API (`/api/*`, `/sanctum/csrf-cookie`) |
+| **`tameng-go.service`** | $\longrightarrow$ | **`secsys-mysql`** | `TCP / 3307 -> 3306` | Query & persistence relasional via GORM MySQL driver |
+| **`tameng-go.service`** | $\longrightarrow$ | **`secsys-redis`** | `TCP / 6380 -> 6379` | Penyimpanan sesi stateful `secsys_session`, cache AI 24 jam, notifikasi |
+| **`tameng-go.service` (Worker)** | $\longrightarrow$ | **Docker Host Daemon** | `Unix Socket` (`/var/run/docker.sock`) | Menjalankan kontainer efemeral untuk seluruh **20 security engine** |
+| **`tameng-go.service`** | $\longrightarrow$ | **Host Filesystem** | Local Path (`/data/repository-workspaces`, `backend-go/rules`) | Clone git repositori, mount `:ro` source code & custom CVE-2026 rules |
+| **`tameng-go.service`** | $\longrightarrow$ | **Google Gemini API** | `HTTPS / 443` | Cloudflare Dual-Agent Semantic Audit (Hunter/Verifier) & AI Remediation |
+| **`tameng-go.service`** | $\longrightarrow$ | **Google SMTP Server** | `TCP / 587` (STARTTLS) | Pengiriman email kode OTP 6-digit reset password (`MAIL_*` di `backend-go/.env`) |
+| **`tameng-go.service`** | $\longrightarrow$ | **External Webhook** | `HTTPS / 443` | Pengiriman notifikasi hasil scan ke Discord / Slack (`TAMENG_WEBHOOK_URL`) |
+| **Git Repositories** | $\longrightarrow$ | **`tameng-go.service`** | `HTTP / 8001` (`/api/webhooks/git`) | Penerimaan webhook push event GitHub / GitLab dengan validasi HMAC |
+| **TAMENG** | $\longleftrightarrow$ | **Wazuh / n8n** | N/A | 🔴 *Not Implemented* (Tidak digunakan) |
 
 ---
 
 # BAGIAN 19 — DEPLOYMENT ARCHITECTURE
 
-TAMENG dikemas dan dijalankan menggunakan Docker Compose multi-container:
+Pasca penghapusan total Laravel (30 November 2026), arsitektur deployment TAMENG jauh lebih ramping dan cepat:
 
 ```text
 Host Linux Server (Ubuntu 22.04 LTS / 24.04 LTS)
 │
-├── Bridge Network: default (Subnet kontainer terisolasi)
+├── Systemd Service: tameng-go.service ────────── Port 8001 (0.0.0.0:8001)
+│   ├── Binary: /opt/tameng/tameng/backend-go/bin/server
+│   ├── Config: /opt/tameng/tameng/backend-go/.env (All 20 SECSYS_*_IMAGE + AI + Mail)
+│   ├── Rules:  /opt/tameng/tameng/backend-go/rules/{semgrep,nuclei}/cve-2026/
+│   ├── Skill:  /opt/tameng/tameng/.agents/skills/security-audit/ (Cloudflare Playbooks)
+│   ├── Cache:  /var/cache/tameng/{trivy,grype}
+│   ├── Work:   /data/repository-workspaces
+│   └── Socket: /var/run/docker.sock (Eksekusi 20 kontainer scanner efemeral)
 │
-├── Container: secsys-mysql (MySQL 8.4) ─────── Port 3307:3306
-│   └── Volume: secsys_mysql_data
+├── Systemd Service: tameng-tabler.service ────── Port 5174 (0.0.0.0:5174)
+│   ├── Directory: /opt/tameng/tameng/frontend-tabler
+│   └── Proxy: /api/* & /sanctum/* -> http://127.0.0.1:8001
 │
-├── Container: secsys-redis (Redis 7) ────────── Port 6380:6379
-│   └── Volume: secsys_redis_data
-│
-├── Container: secsys-backend (PHP-FPM 8.2) ─── Port 9000 (Internal)
-│   ├── Volume: secsys_backend_storage (/var/www/html/storage)
-│   ├── Mount: /data/repository-workspaces
-│   └── Mount: /var/run/docker.sock
-│
-├── Container: secsys-backend-nginx (Nginx 1.27) Port 8000:80
-│   └── Mount: ./backend/public (Read-Only)
-│
-├── Container: secsys-worker (PHP CLI Worker) ─ Antrean Background
-│   ├── Volume: secsys_backend_storage
-│   ├── Mount: /data/repository-workspaces
-│   └── Mount: /var/run/docker.sock
-│
-└── Container: secsys-frontend (Nginx 1.27) ──── Port 8080:80
-    └── Build Context: ./frontend
+└── Docker Compose (docker-compose.yml — Data Layer Only)
+    ├── Container: secsys-mysql (MySQL 8.4) ──── Port 3307:3306 (Volume: secsys_mysql_data)
+    └── Container: secsys-redis (Redis 7) ────── Port 6380:6379 (Volume: secsys_redis_data)
 ```
 
 ### Urutan Startup & Health Check:
-1. `secsys-mysql` melakukan inisialisasi database dan menjalankan healthcheck internal `mysqladmin ping`.
-2. `secsys-redis` dimulai.
-3. `secsys-backend` dan `secsys-worker` menunggu kondisi `secsys-mysql: service_healthy` terpenuhi sebelum menjalankan worker atau bootstrap aplikasi.
-4. `secsys-backend-nginx` menghubungkan upstream ke `secsys-backend:9000`.
-5. `secsys-frontend` mulai melayani traffic pengguna pada port `8080`.
+1. `docker compose up -d` menjalankan `secsys-mysql` (`:3307`, healthcheck `mysqladmin ping`) dan `secsys-redis` (`:6380`).
+2. `systemctl start tameng-go.service` memuat `.env`, menyambung ke MySQL & Redis, menyalakan HTTP API (`:8001`) serta goroutine `scanner.Runner` + Stale Watchdog.
+3. `systemctl start tameng-tabler.service` menyajikan antarmuka Tabler (`:5174`) dengan header anti-cache dan proxy API ke `:8001`.
 
 ---
 
@@ -1787,178 +1754,166 @@ Host Linux Server (Ubuntu 22.04 LTS / 24.04 LTS)
 
 ## Status: 🟡 PARTIALLY IMPLEMENTED (Manual File Backup / No Automated Cron)
 
-Saat ini tidak ditemukan skrip cron otomatis bawaan repositori untuk pencadangan berkala. Namun, prosedur pencadangan dan pemulihan darurat (*Disaster Recovery*) dapat dilakukan dengan langkah teknis berikut:
+Prosedur pencadangan dan pemulihan darurat (*Disaster Recovery*) pada arsitektur Pure Go:
 
 ### Prosedur Pencadangan Manual:
 1. **Database Dump**:
    ```bash
    docker exec secsys-mysql mysqldump -u secsys -psecsys_secret secsys > /opt/tameng_backups/secsys_backup_$(date +%Y%m%d).sql
    ```
-2. **Pencadangan Storage Artifacts & Konfigurasi**:
+2. **Pencadangan Konfigurasi Go, Custom Rules & Workspaces**:
    ```bash
-   tar -czvf /opt/tameng_backups/storage_backup_$(date +%Y%m%d).tar.gz /var/lib/docker/volumes/tameng_secsys_backend_storage/_data/app/private
-   cp /opt/tameng/tameng/deploy/backend.env /opt/tameng_backups/backend.env.bak
+   cp /opt/tameng/tameng/backend-go/.env /opt/tameng_backups/backend-go.env.bak
+   tar -czvf /opt/tameng_backups/workspaces_backup_$(date +%Y%m%d).tar.gz /data/repository-workspaces
    ```
 
 ### Prosedur Pemulihan (Disaster Recovery):
-1. Pulihkan konfigurasi environment: `cp /opt/tameng_backups/backend.env.bak /opt/tameng/tameng/deploy/backend.env`.
-2. Jalankan container database: `docker compose up -d secsys-mysql`.
+1. Pulihkan konfigurasi Go: `cp /opt/tameng_backups/backend-go.env.bak /opt/tameng/tameng/backend-go/.env`.
+2. Jalankan database & cache: `docker compose up -d`.
 3. Restore database SQL:
    ```bash
    docker exec -i secsys-mysql mysql -u secsys -psecsys_secret secsys < /opt/tameng_backups/secsys_backup_YYYYMMDD.sql
    ```
-4. Ekstrak arsip volume storage ke direktori private backend.
-5. Jalankan seluruh layanan: `docker compose up -d`.
+4. Build ulang binary Go jika perlu (`cd backend-go && go build -o bin/server cmd/server/main.go`) dan restart layanan:
+   ```bash
+   sudo systemctl restart tameng-go.service tameng-tabler.service
+   ```
 
 ---
 
 # BAGIAN 21 — VERIFIKASI & TESTING
 
-Berikut adalah hasil verifikasi nyata yang telah diuji langsung pada sistem yang sedang berjalan:
+Berikut adalah hasil verifikasi nyata pada sistem Pure Go aktif per **30 November 2026**:
 
 | Kategori Uji | Perintah / Aksi Verifikasi | Hasil yang Diharapkan | Hasil Nyata Sistem | Status |
 | :--- | :--- | :--- | :--- | :---: |
-| **Health Check** | `curl -s http://localhost:8000/api/health` | HTTP 200, status "ok", seluruh 5 subsistem bernilai true | HTTP 200, database mysql ok, storage ok, queue ok, workspace ok | 🟢 PASS |
-| **Konektivitas DB** | `docker exec secsys-backend php artisan db:show` | Terhubung ke MySQL 8.4, 39 tabel ditemukan | Terhubung ke database `secsys` MySQL 8.4.11, total 39 tabel | 🟢 PASS |
-| **Data Realistis** | Query SQL menghitung temuan & audit logs | Tabel memuat data scan dan temuan nyata | 1.476 temuan, 24 scan jobs, 112 scan runs, 247 audit logs | 🟢 PASS |
-| **Engine Health** | Preflight check image `semgrep/semgrep` & `zricethezav/gitleaks` | Docker image inspect berhasil | Image tersedia di Docker host daemon dan siap dieksekusi | 🟢 PASS |
-| **Password Lockout**| 5x login salah berturut-turut pada akun target | Akun terkunci 15 menit, `AuthenticationLog` status 'locked' | Terverifikasi di kode `AuthController.php` (baris 77-108) | 🟢 PASS |
-| **Automated Unit Tests** | `php artisan test` di folder backend | Menjalankan rangkaian unit & feature test suite lengkap | Hanya memuat `ExampleTest.php` default (Belum ada test suite spesifik) | 🟡 DEFAULT ONLY |
+| **Go API Health** | `curl -s http://127.0.0.1:8001/api/health` | HTTP 200, `engine: "tameng-backend-go"`, `database: "connected"` | `{"database":"connected","engine":"tameng-backend-go","status":"ok","version":"1.0.0"}` | 🟢 PASS |
+| **Frontend & Anti-Cache** | `curl -sI http://127.0.0.1:5174/` & `curl -si http://127.0.0.1:8001/api/user` | HTTP 200/401 dengan header `Cache-Control: no-store, no-cache, must-revalidate, private` | Terverifikasi aktif di kedua layanan (`BUG-002`/`SEC-002` terselesaikan) | 🟢 PASS |
+| **Go Vet & Unit Tests** | `cd backend-go && go vet ./... && go test -v ./...` | 0 warning; seluruh test Cloudflare Dual-Agent, resolusi 20 image engine, dan 8 parser baru PASS | **10/10 subtest PASS** (`TestCloudflareDualAgentPlaybookAndRecon`, `TestAll20EngineImagesResolveFromConfig`, `TestMigratedEngineParsers/*`) | 🟢 PASS |
+| **Anti-Enumeration & SMTP** | `POST /api/forgot-password` (email tidak terdaftar vs SMTP error) | Non-existent → HTTP 200 generik (floor 350ms); SMTP gagal → HTTP 503 + hapus token + 0 log OTP | Terverifikasi langsung via `curl` & `journalctl -u tameng-go.service` | 🟢 PASS |
+| **20 Engine Docker Images** | `docker images` & `POST /api/security/engines/sync` | Seluruh 20 image engine tersedia lokal & terdaftar di `security_engines` | Seluruh 20 image siap & terpetakan di `backend-go/.env` | 🟢 PASS |
+| **Decommission Port 8000** | `ss -tlnp \| grep 8000` & `docker ps` | Port `8000` & kontainer Laravel (`secsys-backend`, `secsys-worker`, `secsys-backend-nginx`) tidak ada | Hanya `:8001` (Go), `:5174` (Vite), `:3307` (MySQL), `:6380` (Redis) aktif | 🟢 PASS |
 
 ---
 
 # BAGIAN 22 — TROUBLESHOOTING
 
-Tabel berikut merangkum permasalahan teknis yang dapat ditemui selama pengoperasian TAMENG beserta solusi konkretnya:
+Tabel berikut merangkum permasalahan teknis yang dapat ditemui selama pengoperasian TAMENG (Pure Go) beserta solusi konkretnya:
 
 | Masalah | Kemungkinan Penyebab | Cara Verifikasi | Solusi Konkret |
 | :--- | :--- | :--- | :--- |
-| **Scan job berstatus `failed` dengan alasan `WORKSPACE_SYNC_FAILED`** | Kredensial repositori git salah, URL privat tidak memiliki SSH/token, atau disk host `/data` penuh. | Periksa `audit_logs` pada action `repository.workspace.sync_auto` atau log worker. | Pastikan repositori dapat di-clone publik atau hubungkan path lokal via tombol **Attach Workspace**. Periksa sisa disk host (`df -h`). |
-| **Engine run berstatus `denied`** | Engine yang dieksekusi tidak terdaftar dalam `allowed_engines` snapshot otorisasi. | Periksa record `policy_decisions` pada scan job bersangkutan. | Edit Otorisasi pemindaian dan centang engine yang ingin diizinkan sebelum memulai scan job baru. |
-| **Akun administrator terkunci (*Account Locked*)** | Melebihi 5 kali kesalahan kata sandi. | Query SQL: `SELECT failed_login_attempts, locked_until FROM users WHERE email='...';` | Jalankan perintah CLI: `docker exec secsys-backend php artisan tinker --execute="App\Models\User::where('email','admin@secsys.local')->update(['failed_login_attempts'=>0,'locked_until'=>null]);"` |
-| **Scanner DAST (ZAP / Nuclei) gagal memindai target** | Target web belum diverifikasi (`verification_status != 'verified'`). | Periksa tabel `targets` kolom `verification_status`. | Lakukan verifikasi kepemilikan target di menu **Targets** -> klik tombol **Verifikasi**. |
-| **Pengiriman Email Reset Password Gagal** | App Password Gmail tidak valid atau diblokir oleh Google Security. | Buka file `storage/logs/laravel.log` dan cari `Failed to send password reset email`. | Perbarui `MAIL_PASSWORD` di berkas `deploy/backend.env` dengan Google App Password yang baru, lalu restart worker. |
+| **Scan job gagal menemukan workspace** | Kredensial git privat tidak tersedia atau path `/data/repository-workspaces` belum terpasang. | Periksa log Go: `journalctl -u tameng-go.service -n 100`. | Pastikan URL git dapat diakses atau hubungkan direktori lokal via tombol **Attach Workspace**. Periksa sisa disk host (`df -h`). |
+| **Scan berhenti / stuck pada status `running`** | Layanan `tameng-go.service` sempat ter-restart saat scan berjalan. | Cek `started_at` pada tabel `scan_jobs` dan log `[SCANNER WATCHDOG]`. | Watchdog otomatis Go memulihkan job > 2 menit dan melewati engine yang sudah `completed`. Jika tetap perlu dihentikan, gunakan tombol **Batalkan Scan**. |
+| **Akun administrator terkunci (*Account Locked*)** | Melebihi 5 kali kesalahan kata sandi berturut-turut. | Query SQL: `SELECT failed_login_attempts, locked_until FROM users WHERE email='...';` | Buka kunci lewat tombol **Buka Kunci** di UI atau jalankan: `docker exec secsys-mysql mysql -u secsys -psecsys_secret secsys -e "UPDATE users SET failed_login_attempts=0, locked_until=NULL WHERE email='admin@secsys.local';"` |
+| **Pengiriman Email Reset Password Gagal (HTTP 503)** | App Password Gmail di `backend-go/.env` kedaluwarsa/ditolak (`535 BadCredentials`). | Jalankan `journalctl -u tameng-go.service \| grep '\[MAIL\]'`. | Perbarui `MAIL_PASSWORD` di `/opt/tameng/tameng/backend-go/.env` dengan Google App Password baru, lalu jalankan `sudo systemctl restart tameng-go.service`. |
+| **Trivy lambat / gagal unduh DB CVE** | Koneksi ke registry Trivy terhambat. | Periksa isi cache lokal `ls -la /var/cache/tameng/trivy`. | Runner Go otomatis menambahkan `--skip-db-update --skip-policy-update` bila cache lokal tersedia. |
+| **Gemini AI terkena rate limit (HTTP 429)** | Kuota RPM API key Gemini terlampaui. | Cari `[CLOUDFLARE DUAL-AGENT]` atau `[AI]` di `journalctl -u tameng-go.service`. | Sistem otomatis melakukan backoff retry & fallback model (`gemini-3.5-flash-lite` → `gemini-2.5-flash-lite`) serta fallback heuristik. |
 
 ---
 
 # BAGIAN 23 — SECURITY FLOW DIAGRAM
 
-Diagram interaksi berurutan (sequence flow) komponen-komponen TAMENG dalam mengeksekusi pemindaian keamanan, validasi gerbang kebijakan, isolasi kontainer, normalisasi bukti, hingga investigasi analis SOC:
+Diagram interaksi berurutan (*sequence flow*) komponen-komponen TAMENG (100% Pure Go) dalam mengeksekusi pemindaian keamanan, 20-engine sandbox, Cloudflare Dual-Agent verification, normalisasi bukti, hingga investigasi analis SOC:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Client as Klien (User / CI/CD Push)
-    participant API as Nginx / Laravel API (Port 8000)
-    participant Gate as AuthorizationGateway
-    participant Queue as MySQL Queue (tabel: jobs)
-    participant Worker as secsys-worker (Queue Worker)
+    participant API as TAMENG Go API (:8001)
+    participant Auth as AuthRequired & Policy Gate
+    participant Worker as Go Scanner Runner (Goroutine)
     participant Docker as Docker Daemon (/var/run/docker.sock)
-    participant Engine as Scanner Sandbox (--network none)
-    participant Dedup as Normalizer & Deduplicator
-    participant DB as MySQL Database (secsys)
-    participant Notif as Webhook & SMTP Service
-    actor SOC as Analis SOC (Dashboard)
+    participant Engine as 20-Engine Sandbox (--net=none / :ro)
+    participant DualAI as Cloudflare Dual-Agent (Hunter/Verifier)
+    participant DB as MySQL 8.4 (:3307) & Redis 7 (:6380)
+    participant Notif as Webhook / SMTP Service
+    actor SOC as Analis SOC (Tabler UI :5174)
 
-    Client->>API: 1. POST /api/scan-jobs (project_id, target_id, profile_id)
-    API->>Gate: 2. AuthorizationGateway::decide()
-    alt Evaluasi Kebijakan Ditolak (Unverified Target / Denied Scope)
-        Gate-->>API: 3a. PolicyDecision::deny('REPOSITORY_NOT_VERIFIED')
-        API->>DB: 3b. Simpan PolicyDecision & AuditLogger::record()
-        API-->>Client: 3c. HTTP 422 / 403 Forbidden Access
-    else Evaluasi Kebijakan Disetujui
-        Gate-->>API: 4a. PolicyDecision::allow()
-        API->>DB: 4b. Insert scan_jobs (status: 'queued', progress: 0%)
-        API->>Queue: 4c. dispatch(new RunScanJob($id))
+    Client->>API: 1. POST /api/scan-jobs atau /api/webhooks/git
+    API->>Auth: 2. Validasi secsys_session (Redis) & Status User Aktif
+    alt Tidak Terautentikasi / Ditolak Gate
+        Auth-->>API: 3a. HTTP 401 / 403 / 422
+        API->>DB: 3b. Catat audit_logs
+        API-->>Client: 3c. Tolak Permintaan (Cache-Control: no-store)
+    else Disetujui
+        Auth-->>API: 4a. Otorisasi Valid
+        API->>DB: 4b. Insert scan_jobs (status: 'queued') & jobs telemetry
         API-->>Client: 4d. HTTP 201 Created (Kode: SCAN-YYYYMMDD-XXXX)
     end
 
-    Queue->>Worker: 5. Worker mengambil antrean job
-    Worker->>Worker: 6. RepositoryWorkspaceSyncer::sync() (Clone/Attach Host Repo)
-    Worker->>Docker: 7. docker run --rm --network none -v /data/...:/target:ro <image>
-    Docker->>Engine: 8. Scanner beroperasi di dalam sandbox terisolasi
-    Engine-->>Worker: 9. Stream stdout/stderr mentah (JSON / XML)
-    Worker->>DB: 10. Simpan ScanRun & Artifacts (SHA-256 Checksum)
+    Worker->>DB: 5. Poll scan_jobs (status='queued', interval 3s; Watchdog 15s)
+    Worker->>Worker: 6. Resolve Workspace (/data/repository-workspaces) & Custom Rules
+    Worker->>Docker: 7. docker run --rm -v workspace:/src:ro -v rules:/rules:ro <image>
+    Docker->>Engine: 8. Eksekusi 20 Engine sesuai Scan Profile
+    Engine-->>Worker: 9. Output JSON / JSONL / SARIF (/tmp/tameng-scan/<job>/<engine>)
+    Worker->>DualAI: 10. Cross-Verification (Semgrep/Gitleaks/TruffleHog) + Deep Recon/Hunter/Verifier
+    DualAI-->>Worker: 11. Status Verifikasi (Confirmed / Needs Validation / Rejected) & Rationale
+    Worker->>DB: 12. IngestFinding (SHA-256 Dedup), scan_runs Metrics & CreateOrSyncReport
+    Worker->>DB: 13. Update ScanJob (status: 'completed', progress: 100%)
 
-    Worker->>Dedup: 11. Normalisasi via UniversalFindingNormalizer
-    Dedup->>Dedup: 12. Hitung Fingerprint SHA-256 (Location + Rule + Line Bucket)
-    Dedup->>DB: 13. Upsert Findings & Hubungkan Evidence ke ScanJob
-    Worker->>DB: 14. Update ScanJob (status: 'completed', progress: 100%)
-
-    Worker->>Notif: 15. Evaluasi Ambang Risiko Temuan
-    opt Ada Temuan Kritis / Tinggi & Webhook Terpasang
-        Notif-->>Client: 16. Kirim Rich Embed Webhook (Discord / Slack) / Email SMTP
+    opt TAMENG_WEBHOOK_URL Terkonfigurasi
+        Worker->>Notif: 14. Kirim Rich Embed Alert (Discord / Slack)
     end
 
-    SOC->>API: 17. Analis membuka rincian temuan (GET /api/findings/{id})
-    API->>DB: 18. Query detail temuan & finding_evidences
-    API-->>SOC: 19. Tampilkan bukti multi-engine di UI Tabler
-    SOC->>API: 20. Permintaan asistensi perbaikan (GET /api/findings/{id}/ai-remediation)
-    API-->>SOC: 21. Berikan rekomendasi code diff patch & panduan mitigasi AI
-    SOC->>API: 22. Perbarui status triage (PUT /api/findings/{id}, status: 'resolved')
-    API->>DB: 23. Perbarui tabel findings & catat audit_logs forensik
+    SOC->>API: 15. GET /api/findings/{id} & GET /api/findings/{id}/ai-remediation
+    API->>DB: 16. Ambil temuan, Dual-Agent rationale, & NeuroLink synapses
+    API-->>SOC: 17. Tampilkan bukti, badge verifikasi, & code diff patch AI
+    SOC->>API: 18. PUT /api/findings/{id} (status: 'resolved') / GET download-pdf
+    API->>DB: 19. Perbarui temuan, NeuroLink auto-learn, & render PDF fpdf
 ```
 
 ---
 
 # BAGIAN 24 — STATUS IMPLEMENTASI FITUR
 
-Matriks kepatuhan fitur berdasarkan pembuktian langsung source code:
+Matriks kepatuhan fitur berdasarkan pembuktian langsung source code terbaru (30 November 2026):
 
-| Modul / Fitur | Status | Bukti Source Code / Database | Keterangan Teknis |
+| Modul / Fitur | Status | Bukti Source Code / Layanan | Keterangan Teknis |
 | :--- | :---: | :--- | :--- |
-| **Golang Native Auth Service (Port 8001)** | 🟢 Implemented | `backend-go/cmd/server/main.go`, `internal/handlers/auth_handler.go` | Microservice Go menangani login, logout, reset password, OTP email & session |
-| **Redis Session & Laravel Interop Bridge** | 🟢 Implemented | `backend-go/internal/services/session_service.go`, `AuthenticateFromGoSession.php` | Stateful cross-service session sharing berbasis cookie `secsys_session` & Redis |
-| **Sanctum SPA Session Auth (Legacy/Fallback)** | 🟢 Implemented | `AuthController.php`, `config/sanctum.php` | Stateful cookie-based authentication aktif sebagai kompatibilitas |
-| **Account Brute Force Lockout** | 🟢 Implemented | `auth_service.go`, `AuthController.php` | Otomatis mengunci 15 menit jika 5x berturut-turut gagal login |
-| **Password History Restriction** | 🟢 Implemented | `auth_service.go`, `UserManagementController.php` | Melarang pemakaian ulang 3 kata sandi terakhir |
-| **Role-Based Access Control (RBAC)**| 🟢 Implemented | `EnsureRole.php`, `roles` table | 6 role aktif (`super_admin` s/d `viewer`) |
-| **Multi-Tenancy Project Scoping** | 🟢 Implemented | `project_user` migration & model | Scoping akses per proyek (`lead`, `analyst`, `dev`) |
-| **Target & Repository Verification**| 🟢 Implemented | `AuthorizationGateway.php:73-84` | Aturan kaku target harus diverifikasi sebelum scan |
-| **Rule Scope (Allow/Deny)** | 🟢 Implemented | `scopes` table, `AuthorizationGateway.php` | Evaluasi cakupan URL/path sebelum eksekusi |
-| **Multi-Engine Scanner (20 Engines Suite)** | 🟢 Implemented | `app/Services/Engines/Adapters/*` | Seluruh 20 scanner terintegrasi penuh via Docker daemon |
-| **Custom Rules & 2026 CVE Detection** | 🟢 Implemented | `storage/rules/`, `NucleiAdapter`, `SemgrepAdapter` | Deteksi khusus PHP2Shell, Brotli, Citrix, Cisco SD-WAN, SharePoint |
-| **SHA-256 Finding Deduplication** | 🟢 Implemented | `FindingDeduplicator.php:22-48` | Toleransi baris kode dan clustering multi-engine |
-| **Advisory AI Code Patching** | 🟢 Implemented | `AiRemediationService.php:21-45` | Generator code diff dan panduan mitigasi CWE/OWASP (Live LLM + Heuristik) |
-| **Formal PDF Report Generation (Optimized)**| 🟢 Implemented | `ReportPdfGenerator.php`, `AiRemediationService.php` | Akselerasi 10x via decoupling live LLM API; fallback heuristik deterministik (<5.2s) |
-| **Webhook Alerting (Discord/Slack)**| 🟢 Implemented | `WebhookNotificationService.php:43-85` | Pengiriman embed alert otomatis pasca pemindaian |
-| **Email SMTP OTP Reset Password** | 🟢 Implemented | `ResetPasswordCodeMail.php`, `deploy/backend.env`| Terintegrasi aktif menggunakan Gmail SMTP |
+| **100% Pure Golang Backend (`:8001`)** | 🟢 Implemented | `backend-go/cmd/server/main.go`, `tameng-go.service` | Seluruh API, Auth, Worker, AI, NeuroLink & PDF berjalan native di Go (Laravel dihapus total) |
+| **Redis Stateful Session & Active Enforcement** | 🟢 Implemented | `auth_service.go`, `auth_middleware.go` | Cookie `secsys_session` (`HttpOnly`, `SESSION_COOKIE_SECURE`), validasi user aktif setiap request |
+| **Anti-Cache & BFCache Post-Logout Guard** | 🟢 Implemented | `auth_middleware.go`, `App.vue`, `useAuth.ts`, `router/index.ts` | Header `no-store`, pembersihan cache dashboard, `pageshow`/`popstate` redirect (`BUG-002`/`SEC-002`) |
+| **Anti-Enumeration & Honest SMTP Error** | 🟢 Implemented | `auth_service.go`, `auth_handler.go` | Floor `350ms`, respons generik, 0 log OTP plaintext, HTTP 503 bila SMTP gagal (`BUG-001`/`SEC-001`) |
+| **Account Lockout & Password History** | 🟢 Implemented | `auth_service.go`, `user_management_handler.go` | Lockout 15 menit setelah 5x gagal login + larangan ulang 3 sandi terakhir |
+| **RBAC & Multi-Tenancy Project Scoping** | 🟢 Implemented | `roles`, `project_user`, Go handlers | 6 role aktif (`super_admin` s/d `viewer`) dengan isolasi proyek |
+| **20-Engine Native Go Docker Suite** | 🟢 Implemented | `scanner_runner.go`, `normalizer.go`, `backend-go/.env` | Seluruh 20 engine & parser berjalan native di Go dengan image dikonfigurasi via `SECSYS_*_IMAGE` |
+| **Custom CVE-2026 Rules Engine** | 🟢 Implemented | `backend-go/rules/{semgrep,nuclei}/cve-2026/` | 8 rule/template YAML otomatis di-mount `:ro` ke Semgrep & Nuclei |
+| **Cloudflare Dual-Agent Security Audit** | 🟢 Implemented | `ai_scanner.go`, `.agents/skills/security-audit/` | Phase 1 Recon → Phase 2 Hunter → Phase 3 Verifier + Cross-Engine Verifier (`Confirmed`/`Needs Validation`) |
+| **TAMENG NeuroLink Autonomous Learning** | 🟢 Implemented | `neurolink_service.go`, `neurolink_handler.go` | Pembelajaran sinaptik otonom yang menginjeksi memori perbaikan ke AI Remediation |
+| **Stale Job Watchdog & Instant Cancel** | 🟢 Implemented | `scanner_runner.go`, `scan_job_handler.go` | Pemulihan job terjebak > 2 menit + penghentian loop engine seketika saat dibatalkan |
+| **Native Go PDF Report Generator** | 🟢 Implemented | `pdf_service.go` (`go-pdf/fpdf`) | Rendering laporan audit PDF sub-detik langsung dari binary Go |
+| **Go Unit Test Suite** | 🟢 Implemented | `ai_scanner_test.go`, `normalizer_test.go` | 10/10 subtest PASS untuk Dual-Agent playbooks, 20 engine config, dan 8 parser baru |
+| **WCAG AA Dark Mode Alert Contrast & ID UI** | 🟢 Implemented | `App.vue`, `LoginView.vue` | Kontras tinggi `alert-danger` Dark Mode (`BUG-003`) & lokalisasi Bahasa Indonesia penuh (`UIX-001`, `UIX-003`) |
 | **Telegram Bot Alert Dispatcher** | 🟡 Partially Implemented | `user_preferences` table, `UsersView.vue` | Skema database & UI siap, service bot belum aktif |
-| **Realtime WebSockets** | 🔴 Not Implemented | `ScanJobsView.vue:290` | Menggunakan Client-Side HTTP Polling (5 detik) |
-| **Auto Remediation (Firewall/Cloudflare)** | 🔴 Not Implemented | `docs/mvp-architecture.md:3` | Kebijakan sistem: Advisory Only, No Active Write |
-| **Wazuh Host-Based IDS Integration** | 🔴 Not Implemented | Codebase audit (0 file Wazuh) | Tidak digunakan pada arsitektur TAMENG saat ini |
-| **n8n Workflow SOAR Integration** | 🔴 Not Implemented | Codebase audit (0 file n8n) | Tidak digunakan pada arsitektur TAMENG saat ini |
-| **Automated Backup Cron Job** | 🟡 Partially Implemented | `/opt/tameng_backups/` | File backup manual tersedia, cron job otomatis belum ada |
+| **Realtime WebSockets** | 🔴 Not Implemented | `ScanJobsView.vue` | Menggunakan Client-Side HTTP Polling (5 detik) |
+| **Auto Remediation (Firewall/WAF Push)** | 🔴 Not Implemented | Kebijakan desain: Advisory Only | Fokus pada verifikasi presisi & patch advisory tanpa modifikasi target otomatis |
+| **Wazuh / n8n Integration** | 🔴 Not Implemented | Tidak digunakan | Tidak termasuk dalam stack TAMENG saat ini |
+| **Automated Backup Cron Job** | 🟡 Partially Implemented | `/opt/tameng_backups/` | Backup manual telah diuji; cron otomatis belum terjadwal |
 
 ---
 
 # BAGIAN 25 — KESIMPULAN & REKOMENDASI ROADMAP
 
 ## 25.1 Ringkasan Evaluasi Sistem
-1. **TAMENG** adalah platform kontrol audit keamanan yang dirancang dengan landasan tata kelola (*governance*) yang sangat kuat.
-2. Data keamanan masuk melalui antarmuka REST API terproteksi dan Git Webhook otomatis, diverifikasi kepemilikannya, dan dievaluasi terhadap aturan ruang lingkup (*scope*).
-3. Ancaman dideteksi menggunakan katalog lengkap **20 security engine open-source kelas dunia** yang dijalankan di dalam kontainer Docker efemeral terisolasi, diperkuat oleh **Custom Rule Engine Subsystem** (Semgrep & Nuclei) untuk mendeteksi kerentanan kritis 2026 (seperti PHP2Shell, Brotli, Citrix NetScaler, Cisco SD-WAN, SharePoint).
-4. Temuan dinormalisasi ke standar tunggal dan dideduplikasi menggunakan algoritma fingerprint SHA-256 dengan clustering bukti multi-engine.
-5. Analis SOC dapat menginvestigasi temuan lengkap dengan baris kode, bukti match scanner mentah, dan rekomendasi patch perbaikan dari AI Remediation Service (dilengkapi modul heuristik khusus CVE 2026).
-6. Respons sistem bersifat **advisory** untuk menjaga stabilitas infrastruktur production dari potensi gangguan akibat auto-blocking yang salah target (*false positive*).
-7. Data disimpan dengan rapi di MySQL 8.4 dan storage volume lokal dengan hash SHA-256 untuk menjamin integritas forensik.
+1. **TAMENG** kini beroperasi sebagai platform **100% Pure Golang Backend + Vue 3 Tabler Frontend** yang sangat ringan (~12MB RSS, latensi API <15ms) tanpa ketergantungan runtime PHP/Laravel maupun Nginx proxy terpisah.
+2. Seluruh **20 security engine open-source** berjalan native dari goroutine `backend-go/internal/scanner` di dalam kontainer Docker efemeral terisolasi, diperkuat **Custom CVE-2026 Rules** (`backend-go/rules/`) dan **Cloudflare Dual-Agent Security Audit** (Hunter vs Verifier) untuk menekan *false positive* secara drastis.
+3. Lapisan autentikasi dan sesi telah diperkeras terhadap *brute force*, *email enumeration*, *post-logout BFCache exposure*, dan kegagalan SMTP senyap.
+4. Laporan formal PDF dihasilkan secara native oleh Go (`go-pdf/fpdf`), sementara **TAMENG NeuroLink** terus belajar secara otonom dari setiap remediasi yang terverifikasi.
 
 ## 25.2 Kelebihan Arsitektur:
-* **Prinsip Keamanan Tanpa Kompromi**: Prinsip "No Verified Target = No Execution" melindungi organisasi dari penyalahgunaan scanner untuk menyerang infrastruktur pihak ketiga.
-* **Isolasi Lingkungan Eksekusi**: Penggunaan kontainer Docker efemeral dengan opsi `--network none` dan volume read-only menjamin source code tidak bocor dan scanner tidak dapat disusupi.
-* **Deduplikasi Cerdas**: Mencegah analis kewalahan (*alert fatigue*) dengan menggabungkan bukti dari berbagai engine ke bawah satu temuan primer.
+* **Single Binary Native Go**: Memangkas kompleksitas operasional (tidak lagi memelihara PHP-FPM, `secsys-worker` Laravel, atau bridge sesi lintas bahasa).
+* **Akurasi Tinggi via Dual-Agent Verification**: Setiap temuan SAST/Secrets dan audit semantik melewati verifikasi independen (`Confirmed / Needs Validation / Rejected`) sebelum masuk ke antrean analis SOC.
+* **Konfigurasi 20 Engine Terpusat di `.env`**: Seluruh tag image Docker, batas timeout, path rules, dan kredensial AI dikelola rapi di `backend-go/.env`.
 
 ## 25.3 Keterbatasan Saat Ini (Known Limitations):
-* **Polling HTTP**: Pembaruan status scan masih mengandalkan client polling 5 detik daripada koneksi event-driven WebSocket dua arah.
-* **Database Queue**: Antrean pemrosesan job masih menggunakan driver database MySQL, yang pada volume pemindaian sangat tinggi dapat meningkatkan beban I/O tabel `jobs`.
-* **Automated Test Coverage**: Rangkaian automated feature testing masih terbatas pada pengujian default bawaan Laravel.
+* **Polling HTTP**: Pembaruan progres scan di UI masih memakai polling HTTP 5 detik alih-alih WebSocket/SSE push.
+* **Backup Manual**: Pencadangan database MySQL dan workspace belum dijalankan lewat cron otomatis harian.
 
 ## 25.4 Rekomendasi Pengembangan Masa Depan (Roadmap):
-1. **Migrasi ke Redis Queue / RabbitMQ**: Memanfaatkan Redis yang sudah terpasang di container untuk antrean job berkecepatan tinggi dengan konkurensi dinamis.
-2. **Implementasi Realtime WebSocket (Laravel Reverb)**: Menggantikan polling HTTP 5 detik dengan push event WebSocket native untuk pembaruan progres scan yang instan.
-3. **Penyelesaian 20 Adapter Engine Suite**: Seluruh 20 engine adapter telah diimplementasikan penuh (`App\Services\Engines\Adapters\*`) dan terintegrasi di `EngineRegistry` serta `EngineAdapterResolver`.
-4. **Aktivasi Dispatcher Bot Telegram**: Menyelesaikan background service untuk memicu bot Telegram berdasarkan preferensi personal di tabel `user_preferences`.
-5. **Otomasi Backup Cron**: Memasang skrip cron reguler di host untuk mencadangkan database MySQL dan volume storage secara harian ke remote backup server.
+1. **Implementasi Realtime SSE / WebSocket Native Go**: Menggantikan polling HTTP 5 detik dengan streaming event langsung dari `scanner.Runner` ke UI Tabler.
+2. **Ekspansi Unit & Integration Test Go**: Menambah test suite untuk seluruh handler HTTP (`auth`, `scan_jobs`, `findings`, `reports`) serta pipeline CI/CD otomatis.
+3. **Aktivasi Dispatcher Bot Telegram**: Menambahkan goroutine notifikasi Telegram berdasarkan preferensi user di `user_preferences`.
+4. **Otomasi Backup Cron**: Menjadwalkan `mysqldump` dan arsip workspace harian ke storage eksternal.
 
 ---
 
@@ -2552,3 +2507,55 @@ Pada Scan Job #77 (`SCAN-20261110010453-RERUN-2770`), temuan berhasil terdeteksi
 - **Semgrep SAST**: 2 temuan (2 Medium)
 - **Hadolint Dockerfile Linter**: 1 temuan (1 Medium)
 - **Total Akumulasi**: **249 Temuan Kerentanan Terverifikasi** yang siap diekspor ke format PDF dan CSV.
+
+---
+
+## 26.19 Integrasi Cloudflare Dual-Agent Security Audit & Optimasi Pipeline Scanner (24–27 November 2026)
+
+Untuk meningkatkan akurasi deteksi dan menekan *false positive* dari scanner statis konvensional, TAMENG mengintegrasikan arsitektur **Cloudflare Dual-Agent Security Audit** (berbasis skill open-source `.agents/skills/security-audit/`) langsung ke dalam `backend-go/internal/scanner/ai_scanner.go`:
+
+1. **Arsitektur 3-Fase Dual-Agent (Recon → Hunter → Verifier)**:
+   * **Phase 1 — Recon**: Memetakan arsitektur aplikasi, stack bahasa, titik masuk (*attack surface*), dan berkas bernilai tinggi menggunakan playbook `.agents/skills/security-audit/`.
+   * **Phase 2 — Hunter**: Agen pemburu menyisir kode sumber secara semantik mencari celah logika bisnis, injeksi, autentikasi lemah, dan kredensial default.
+   * **Phase 3 — Verifier**: Agen verifikator independen secara aktif berusaha **membantah** setiap temuan Hunter dan menetapkan salah satu dari 3 status tegas: **`Confirmed`**, **`Needs Validation`**, atau **`Rejected`**, lengkap dengan alasan teknis (`verifier_rationale`) dan bendera konsensus (`dual_agent_consensus`).
+2. **Cross-Engine Verification**:
+   * Temuan dari engine statis (`semgrep`, `gitleaks`, `trufflehog`) ikut diverifikasi silang oleh `VerifyExternalFindings()` sebelum disimpan ke tabel `findings`, sehingga badge verifikasi tampil transparan pada `FindingsView.vue` dan `MyScanRequestsView.vue`.
+3. **Resiliensi & Optimasi Operasional**:
+   * Penambahan retry/exponential backoff untuk HTTP 429 Gemini API dan filter *boilerplate* otomatis.
+   * Optimalisasi Trivy menggunakan cache database CVE lokal (`/var/cache/tameng/trivy`) dengan flag `--skip-db-update --skip-policy-update`.
+   * Sinkronisasi penuh `scan_runs.runtime_metrics` & `command_spec` serta perbaikan grafik `findings_timeline` dashboard (`OverviewHandler`) agar 100% merefleksikan data aktual MySQL tanpa fallback statis (invalidasi cache `tameng_soc_dashboard_cache_v3`).
+
+---
+
+## 26.20 Hardening Autentikasi, Sesi & Resolusi Temuan QA (`BUG-001..003`, `SEC-001..002`, `UIX-001`, `UIX-003`)
+
+Menindaklanjuti laporan QA (`03 — TAMENG BUG REPORT & DEFECT LOG`, commit `61c7c97` & `8983b82`), diterapkan serangkaian penguatan keamanan dan UX menyeluruh:
+
+1. **Propagasi Error SMTP Jujur & Penghapusan Log OTP Plaintext (`BUG-001`)**:
+   * Menghapus bypass `AppDebug` pada `AuthService.ForgotPassword` yang sebelumnya menelan error SMTP dan mencatat OTP plaintext ke log.
+   * Saat pengiriman email gagal, baris `password_reset_tokens` yang gagal terkirim langsung dihapus dan endpoint `POST /api/forgot-password` mengembalikan **HTTP 503** agar UI tidak menampilkan banner sukses palsu.
+2. **Anti-Enumerasi Akun (`SEC-001`)**:
+   * `POST /api/forgot-password` menerapkan *timing floor* `350ms` dan pesan respons generik yang identik untuk email terdaftar maupun tidak terdaftar.
+3. **Proteksi BFCache & Post-Logout Session Exposure (`BUG-002`, `SEC-002`)**:
+   * Menambahkan header `Cache-Control: no-store, no-cache, must-revalidate, private, max-age=0`, `Pragma: no-cache`, dan `Expires: 0` di `auth_middleware.go`, `auth_handler.go`, `vite.config.ts`, dan `index.html`.
+   * Frontend (`useAuth.ts`, `api.ts`, `router/index.ts`, `App.vue`) membersihkan cache `localStorage`, menandai `sessionStorage.tameng_logged_out`, melakukan redirect via `window.location.replace('/login')`, menahan render layout sebelum `currentUser` tervalidasi, serta menambahkan guard `pageshow` (BFCache) dan `popstate` (tombol Back browser).
+4. **Active-Session Enforcement & Secure Cookie (`8983b82`)**:
+   * `AuthRequired` memeriksa status `active` dan `locked_until` pada setiap permintaan API, otomatis mencabut sesi bila akun dinonaktifkan/dikunci, serta mendukung flag `SESSION_COOKIE_SECURE` dan deteksi otomatis TLS / `X-Forwarded-Proto: https`.
+5. **Aksesibilitas Dark Mode & Konsistensi Copywriting (`BUG-003`, `UIX-001`, `UIX-003`)**:
+   * Menambahkan override kontras tinggi WCAG AA untuk `[data-bs-theme="dark"] .alert-danger` di `App.vue`, melokalisasi 100% halaman Login & Forgot Password ke Bahasa Indonesia, dan menghapus teks instruksi Inbox/Spam ganda.
+
+---
+
+## 26.21 Migrasi Penuh 20 Engine ke Go, Custom CVE-2026 Rules & Penghapusan Total Laravel (30 November 2026)
+
+Pada fase finalisasi arsitektur (commit `d92837d`), TAMENG secara resmi menjadi platform **100% Pure Golang Backend** tanpa sisa Laravel/PHP:
+
+1. **Migrasi 8 Security Engine Tersisa ke Go (20/20 Engine Native)**:
+   * Seluruh 8 engine yang sebelumnya hanya memiliki adapter di Laravel — **`codeql`**, **`sonarqube`**, **`trufflehog`**, **`dependency_check`**, **`kubescape`**, **`wapiti`**, **`wuppiefuzz`**, dan **`mobsf`** — telah diimplementasikan penuh di `backend-go/internal/scanner/scanner_runner.go` beserta parser normalisasinya di `normalizer.go` dan unit test verifikasi di `normalizer_test.go`.
+2. **Migrasi Custom CVE-2026 Rules & Sinkronisasi `.env` Go**:
+   * Seluruh 8 file aturan kustom Semgrep & Nuclei CVE-2026 dipindahkan ke `backend-go/rules/` (`SECSYS_ENGINE_RULES_ROOT`) dan otomatis di-mount read-only ke kontainer scanner.
+   * `backend-go/internal/config/config.go`, `backend-go/.env`, dan `backend-go/.env.example` kini memuat seluruh 20 variabel `SECSYS_*_IMAGE`, runtime scanner, webhook (`SECSYS_GIT_WEBHOOK_*`), dan multi-provider AI (`GEMINI_*`, `OPENAI_*`, `DEEPSEEK_*`, `OLLAMA_*`).
+   * `queue_dispatcher.go` dibersihkan dari serialisasi PHP legacy (`App\Jobs\RunScanJob`) menjadi pencatatan JSON native Go.
+3. **Penghapusan Total Laravel & Kontainer Legacy**:
+   * Direktori `backend/` (175 file Laravel), `docker/nginx/backend.conf`, dan `deploy/backend.env*` dihapus sepenuhnya dari repositori.
+   * Kontainer `secsys-backend`, `secsys-worker`, dan `secsys-backend-nginx` (port `8000`) dihentikan dan dihapus; `docker-compose.yml` disederhanakan khusus untuk lapisan data (`secsys-mysql:3307` & `secsys-redis:6380`).

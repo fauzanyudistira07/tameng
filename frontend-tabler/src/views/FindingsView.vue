@@ -1626,7 +1626,8 @@ onMounted(async () => {
                       style="font-size: 0.72rem"
                       :title="f.verifier_rationale || 'Terkonfirmasi nyata oleh konsensus Dual-Agent Hunter vs Verifier'"
                     >
-                      ✓ Confirmed
+                      <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="13" height="13" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>
+                      <span>Confirmed</span>
                     </span>
                     <span
                       v-else-if="getFindingVerificationStatus(f) === 'needs_validation'"
@@ -1634,7 +1635,8 @@ onMounted(async () => {
                       style="font-size: 0.72rem"
                       :title="f.verifier_rationale || 'Memerlukan validasi konfigurasi lingkungan/server'"
                     >
-                      ⚠ Needs Validation
+                      <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="13" height="13" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" /><path d="M12 16h.01" /></svg>
+                      <span>Needs Validation</span>
                     </span>
                   </div>
                 </td>
@@ -1900,13 +1902,19 @@ onMounted(async () => {
                 <label class="form-selectgroup-item">
                   <input type="radio" v-model="fixStatusChoice" value="fixed" class="form-selectgroup-input" />
                   <span class="form-selectgroup-label d-flex align-items-center gap-1">
-                    <span class="badge bg-success-lt me-1">✓</span> Telah Diperbaiki (Fixed)
+                    <span class="badge bg-success-lt me-1 d-inline-flex align-items-center">
+                      <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="13" height="13" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>
+                    </span>
+                    Telah Diperbaiki (Fixed)
                   </span>
                 </label>
                 <label class="form-selectgroup-item">
                   <input type="radio" v-model="fixStatusChoice" value="in_progress" class="form-selectgroup-input" />
                   <span class="form-selectgroup-label d-flex align-items-center gap-1">
-                    <span class="badge bg-warning-lt me-1">⚡</span> Sedang Dikerjakan (In Progress)
+                    <span class="badge bg-warning-lt me-1 d-inline-flex align-items-center">
+                      <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="13" height="13" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0z" /></svg>
+                    </span>
+                    Sedang Dikerjakan (In Progress)
                   </span>
                 </label>
               </div>
@@ -2091,7 +2099,9 @@ onMounted(async () => {
                     class="badge d-inline-flex align-items-center gap-1"
                     :class="getFindingVerificationStatus(activeFinding) === 'confirmed' ? 'bg-success text-success-fg' : 'bg-warning text-warning-fg'"
                   >
-                    {{ getFindingVerificationStatus(activeFinding) === 'confirmed' ? '🛡️ DUAL-AGENT CONFIRMED' : '⚠️ NEEDS VALIDATION' }}
+                    <svg v-if="getFindingVerificationStatus(activeFinding) === 'confirmed'" xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" /><path d="M15 19l2 2l4 -4" /></svg>
+                    <svg v-else xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" /><path d="M12 16h.01" /></svg>
+                    <span>{{ getFindingVerificationStatus(activeFinding) === 'confirmed' ? 'DUAL-AGENT CONFIRMED' : 'NEEDS VALIDATION' }}</span>
                   </span>
                   <span class="text-body fw-medium">
                     {{ activeFinding.verifier_rationale || (getFindingVerificationStatus(activeFinding) === 'confirmed' ? 'Celah keamanan terverifikasi nyata dan lolos uji sanggah Verifier Blue Team.' : 'Memerlukan validasi konfigurasi lingkungan atau arsitektur deployment.') }}
@@ -2224,7 +2234,9 @@ onMounted(async () => {
                       class="badge d-inline-flex align-items-center gap-1"
                       :class="aiRemediationData.verification_status === 'confirmed' ? 'bg-success text-success-fg' : 'bg-warning text-warning-fg'"
                     >
-                      {{ aiRemediationData.verification_status === 'confirmed' ? '🛡️ DUAL-AGENT CONFIRMED' : '⚠️ NEEDS VALIDATION' }}
+                      <svg v-if="aiRemediationData.verification_status === 'confirmed'" xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" /><path d="M15 19l2 2l4 -4" /></svg>
+                      <svg v-else xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" /><path d="M12 16h.01" /></svg>
+                      <span>{{ aiRemediationData.verification_status === 'confirmed' ? 'DUAL-AGENT CONFIRMED' : 'NEEDS VALIDATION' }}</span>
                     </span>
                     <span class="text-body fw-medium">
                       {{ aiRemediationData.verifier_rationale || (aiRemediationData.verification_status === 'confirmed' ? 'Celah keamanan terverifikasi nyata dan lolos uji sanggah Verifier Blue Team.' : 'Memerlukan validasi konfigurasi lingkungan atau arsitektur sistem.') }}

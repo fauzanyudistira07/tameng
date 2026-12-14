@@ -38,9 +38,10 @@ func (h *AuthHandler) shouldUseSecureCookie(c *gin.Context) bool {
 }
 
 type LoginRequest struct {
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required"`
-	Remember bool   `json:"remember"`
+	Email       string `json:"email" binding:"required,email"`
+	Password    string `json:"password" binding:"required"`
+	Remember    bool   `json:"remember"`
+	ReturnToken bool   `json:"return_token"`
 }
 
 type ForgotPasswordRequest struct {
@@ -116,9 +117,17 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	rand.Read(xsrfBytes)
 	c.SetCookie("XSRF-TOKEN", hex.EncodeToString(xsrfBytes), maxAge, "/", "", secure, false)
 
-	c.JSON(http.StatusOK, gin.H{
+	// Return Bearer token for non-browser API integrators (e.g. Kawal BFF) or explicit return_token requests,
+	// while keeping browser SPA login strictly HttpOnly-cookie based.
+	isBrowserRequest := c.GetHeader("Origin") != "" || c.GetHeader("X-XSRF-TOKEN") != ""
+	resp := gin.H{
 		"user": formatUserResponse(user),
-	})
+	}
+	if !isBrowserRequest || req.ReturnToken {
+		resp["token"] = sessionToken
+	}
+
+	c.JSON(http.StatusOK, resp)
 }
 
 // Me handles GET /api/user

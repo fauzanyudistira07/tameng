@@ -667,8 +667,9 @@ function formatDate(d?: string) {
 
             <!-- Code Location with Copy Button -->
             <div v-if="getLocationDisplay(ticket)" class="d-flex align-items-center gap-2 mt-1">
-              <code class="px-2 py-1 bg-body-tertiary border rounded font-monospace text-truncate" style="max-width: 600px; font-size: 0.85rem;">
-                📄 {{ getLocationDisplay(ticket) }}
+              <code class="px-2 py-1 bg-body-tertiary border rounded font-monospace d-inline-flex align-items-center gap-1 text-truncate" style="max-width: 600px; font-size: 0.85rem;">
+                <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs flex-shrink-0" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /><path d="M10 13l-1 2l1 2" /><path d="M14 13l1 2l-1 2" /></svg>
+                <span class="text-truncate">{{ getLocationDisplay(ticket) }}</span>
               </code>
               <button
                 type="button"
@@ -676,7 +677,10 @@ function formatDate(d?: string) {
                 :title="copiedId === ticket.id ? 'Tersalin!' : 'Salin path file'"
                 @click="copyLocation(ticket)"
               >
-                <span v-if="copiedId === ticket.id" class="text-success small fw-semibold">Tersalin ✓</span>
+                <span v-if="copiedId === ticket.id" class="text-success small fw-semibold d-inline-flex align-items-center gap-1">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="13" height="13" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" /></svg>
+                  <span>Tersalin</span>
+                </span>
                 <span v-else class="small text-muted">Salin</span>
               </button>
             </div>
@@ -813,8 +817,9 @@ function formatDate(d?: string) {
                   <span class="fw-bold">{{ targetFinding.code }}</span>
                 </div>
                 <div class="fw-semibold text-reset">{{ targetFinding.title }}</div>
-                <div v-if="getLocationDisplay(targetFinding)" class="small text-muted mt-1 font-monospace">
-                  📄 {{ getLocationDisplay(targetFinding) }}
+                <div v-if="getLocationDisplay(targetFinding)" class="small text-muted mt-1 font-monospace d-flex align-items-center gap-1">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs flex-shrink-0" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /><path d="M10 13l-1 2l1 2" /><path d="M14 13l1 2l-1 2" /></svg>
+                  <span>{{ getLocationDisplay(targetFinding) }}</span>
                 </div>
               </div>
             </div>
@@ -906,7 +911,8 @@ function formatDate(d?: string) {
               </span>
             </div>
             <div v-if="getLocationDisplay(activeGuidanceFinding)" class="d-inline-flex align-items-center gap-1 small text-muted font-monospace bg-surface px-2 py-1 rounded border">
-              📄 {{ getLocationDisplay(activeGuidanceFinding) }}
+              <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs flex-shrink-0" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /><path d="M10 13l-1 2l1 2" /><path d="M14 13l1 2l-1 2" /></svg>
+              <span>{{ getLocationDisplay(activeGuidanceFinding) }}</span>
             </div>
           </div>
 

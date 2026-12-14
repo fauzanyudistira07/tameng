@@ -332,8 +332,9 @@ function getScanValidityBadge(scan: ScanRequest) {
         <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
           <div>
             <div class="d-flex align-items-center gap-2 mb-1">
-              <h1 class="h2 mb-0 fw-bold">
-                Selamat Datang, {{ currentUser?.name || 'Pengembang' }} 👋
+              <h1 class="h2 mb-0 fw-bold d-inline-flex align-items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="icon text-primary" width="24" height="24" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /><path d="M9 12l2 2l4 -4" /></svg>
+                <span>Selamat Datang, {{ currentUser?.name || 'Pengembang' }}</span>
               </h1>
               <span class="badge bg-teal-lt text-teal fs-6 fw-medium d-none d-sm-inline-block">
                 {{ roleDisplayName }}
@@ -485,8 +486,9 @@ function getScanValidityBadge(scan: ScanRequest) {
 
               <!-- Location Monospace Badge -->
               <div v-if="getLocation(ticket)" class="d-flex align-items-center gap-2">
-                <code class="px-2 py-1 bg-body-tertiary border rounded text-truncate" style="max-width: 480px; font-size: 0.8rem;">
-                  📄 {{ getLocation(ticket) }}
+                <code class="px-2 py-1 bg-body-tertiary border rounded d-inline-flex align-items-center gap-1 text-truncate" style="max-width: 480px; font-size: 0.8rem;">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs flex-shrink-0" width="13" height="13" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /><path d="M10 13l-1 2l1 2" /><path d="M14 13l1 2l-1 2" /></svg>
+                  <span class="text-truncate">{{ getLocation(ticket) }}</span>
                 </code>
               </div>
 
@@ -678,8 +680,9 @@ function getScanValidityBadge(scan: ScanRequest) {
                   <span class="fw-bold">{{ targetFinding.code }}</span>
                 </div>
                 <div class="fw-semibold text-reset">{{ targetFinding.title }}</div>
-                <div v-if="getLocation(targetFinding)" class="small text-muted mt-1 font-monospace">
-                  📄 {{ getLocation(targetFinding) }}
+                <div v-if="getLocation(targetFinding)" class="small text-muted mt-1 font-monospace d-flex align-items-center gap-1">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs flex-shrink-0" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /><path d="M10 13l-1 2l1 2" /><path d="M14 13l1 2l-1 2" /></svg>
+                  <span>{{ getLocation(targetFinding) }}</span>
                 </div>
               </div>
             </div>

@@ -292,8 +292,9 @@ onUnmounted(() => {
                       <div class="fw-medium text-body text-truncate" style="font-size: 0.85rem;" :title="finding.title">
                         {{ finding.title }}
                       </div>
-                      <div v-if="finding.normalization_metadata?.location?.file" class="text-muted text-truncate font-monospace mt-1" style="font-size: 0.72rem;">
-                        📄 {{ finding.normalization_metadata.location.file }}
+                      <div v-if="finding.normalization_metadata?.location?.file" class="text-muted text-truncate font-monospace mt-1 d-flex align-items-center gap-1" style="font-size: 0.72rem;">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs flex-shrink-0" width="13" height="13" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z" /><path d="M10 13l-1 2l1 2" /><path d="M14 13l1 2l-1 2" /></svg>
+                        <span class="text-truncate">{{ finding.normalization_metadata.location.file }}</span>
                       </div>
                     </div>
                   </div>

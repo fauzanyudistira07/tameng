@@ -2485,7 +2485,8 @@ onUnmounted(() => {
                             </button>
                           </div>
                           <span v-else class="badge bg-warning-lt text-warning d-inline-flex align-items-center gap-1">
-                            ⏳ Menunggu Review Admin
+                            <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 7v5l3 3" /></svg>
+                            <span>Menunggu Review Admin</span>
                           </span>
                         </template>
 
@@ -2785,7 +2786,8 @@ onUnmounted(() => {
 
                 <div v-else-if="job.status === 'pending_approval'" class="w-100 text-center py-1">
                   <span class="badge bg-warning-lt text-warning d-inline-flex align-items-center gap-1">
-                    ⏳ Menunggu Review Admin
+                    <svg xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /><path d="M12 7v5l3 3" /></svg>
+                    <span>Menunggu Review Admin</span>
                   </span>
                 </div>
 
@@ -3186,7 +3188,9 @@ onUnmounted(() => {
                               class="badge d-inline-flex align-items-center gap-1"
                               :class="aiRemediationData.verification_status === 'confirmed' ? 'bg-success text-success-fg' : 'bg-warning text-warning-fg'"
                             >
-                              {{ aiRemediationData.verification_status === 'confirmed' ? '🛡️ DUAL-AGENT CONFIRMED' : '⚠️ NEEDS VALIDATION' }}
+                              <svg v-if="aiRemediationData.verification_status === 'confirmed'" xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" /><path d="M15 19l2 2l4 -4" /></svg>
+                              <svg v-else xmlns="http://www.w3.org/2000/svg" class="icon icon-xs" width="14" height="14" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M12 9v4" /><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0z" /><path d="M12 16h.01" /></svg>
+                              <span>{{ aiRemediationData.verification_status === 'confirmed' ? 'DUAL-AGENT CONFIRMED' : 'NEEDS VALIDATION' }}</span>
                             </span>
                             <span class="text-body fw-medium">
                               {{ aiRemediationData.verifier_rationale || (aiRemediationData.verification_status === 'confirmed' ? 'Celah keamanan terverifikasi nyata dan lolos uji sanggah Verifier Blue Team.' : 'Memerlukan validasi konfigurasi lingkungan atau arsitektur sistem.') }}

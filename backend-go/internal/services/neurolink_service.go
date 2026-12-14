@@ -364,3 +364,64 @@ func (s *NeurolinkService) ListSynapses(search string, category string, limit in
 	return synapses, nil
 }
 
+
+// RecordSynapseVerdict updates a NeuroLink synapse directly from external orchestrators (e.g. Kawal BFF).
+func (s *NeurolinkService) RecordSynapseVerdict(userID uint64, synapseRef string, verdict string) (*models.NeurolinkSynapse, error) {
+	ref := strings.TrimSpace(synapseRef)
+	if ref == "" {
+		return nil, fmt.Errorf("synapse_id wajib diisi")
+	}
+	v := strings.ToLower(strings.TrimSpace(verdict))
+	if v != "confirmed" && v != "false_positive" && v != "helpful" && v != "needs_improvement" {
+		return nil, fmt.Errorf("verdict tidak valid")
+	}
+
+	now := time.Now()
+	var synapse models.NeurolinkSynapse
+	err := s.db.Where("synapse_code = ?", ref).First(&synapse).Error
+	if err != nil {
+		// Create/upsert lightweight synapse entry if external orchestrator references a curated pattern ID
+		weight := 1.5
+		score := 2
+		contextMsg := fmt.Sprintf("Disinkronkan dari Kawal Control Plane (%s verdict by user #%d).", v, userID)
+		if v == "false_positive" {
+			contextMsg += " [Ditandai sebagai False Positive]"
+		}
+		synapse = models.NeurolinkSynapse{
+			SynapseCode:    ref,
+			PatternKey:     s.GeneratePatternKey(ref, "CWE-General", ref, "universal"),
+			Category:       ref,
+			Language:       "universal",
+			LearnedContext: contextMsg,
+			FeedbackScore:  score,
+			AccuracyWeight: weight,
+			UsageCount:     1,
+			IsVerified:     v == "confirmed" || v == "helpful",
+			CreatedBy:      userID,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		}
+		if createErr := s.db.Create(&synapse).Error; createErr != nil {
+			return nil, createErr
+		}
+		return &synapse, nil
+	}
+
+	if v == "false_positive" {
+		synapse.FeedbackScore += 2
+		synapse.LearnedContext += " [Dikonfirmasi sebagai False Positive via Kawal]"
+	} else if v == "needs_improvement" {
+		synapse.FeedbackScore -= 1
+		synapse.AccuracyWeight = math.Max(0.5, synapse.AccuracyWeight-0.2)
+	} else {
+		synapse.FeedbackScore += 1
+		synapse.AccuracyWeight = math.Min(5.0, synapse.AccuracyWeight+0.2)
+		synapse.IsVerified = true
+	}
+	synapse.UsageCount++
+	synapse.UpdatedAt = now
+	if saveErr := s.db.Save(&synapse).Error; saveErr != nil {
+		return nil, saveErr
+	}
+	return &synapse, nil
+}
