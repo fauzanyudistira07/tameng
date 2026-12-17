@@ -34,8 +34,11 @@ Seluruh 20 engine dikelola secara native oleh `backend-go/internal/scanner` dan 
    cd backend-go
    go test ./...
    go build -o bin/server cmd/server/main.go
+   go build -o bin/migrate cmd/migrate/main.go
+   ./bin/migrate --status
    sudo systemctl restart tameng-go.service
    ```
+   > `tameng-go` otomatis menjalankan migrasi skema & seeding default idempoten saat startup, atau dapat dijalankan manual via `cd backend-go && go run ./cmd/migrate`.
 4. Build dan jalankan Frontend Tabler:
    ```bash
    cd frontend-tabler

@@ -15,7 +15,7 @@ export function useTheme() {
   }
 
   function applyDOMTheme(theme: ThemeMode) {
-    if (typeof document === 'undefined') return
+    if (typeof document === 'undefined' || !document.body || !document.documentElement) return
 
     let resolved: 'dark' | 'light' | 'cyber' = 'dark'
 

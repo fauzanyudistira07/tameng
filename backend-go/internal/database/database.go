@@ -19,6 +19,7 @@ var (
 	Redis *redis.Client
 )
 
+// InitDatabase opens the MySQL pool, applies idempotent schema migrations, and seeds required defaults.
 func InitDatabase(cfg *config.Config) (*gorm.DB, error) {
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
 		cfg.DBUser,
@@ -51,32 +52,21 @@ func InitDatabase(cfg *config.Config) (*gorm.DB, error) {
 	}
 
 	DB = db
-	ensureFindingsDualAgentColumns(DB)
+	if applied, err := RunMigrations(DB); err != nil {
+		return nil, fmt.Errorf("failed to run database migrations: %w", err)
+	} else if applied > 0 {
+		log.Printf("[DATABASE] Applied %d pending database migration(s).", applied)
+	}
+
+	if err := SeedDefaults(DB); err != nil {
+		log.Printf("[DATABASE] Warning seeding defaults: %v", err)
+	}
+
 	log.Printf("[DATABASE] Successfully connected to MySQL at %s:%s/%s", cfg.DBHost, cfg.DBPort, cfg.DBName)
 	return DB, nil
 }
 
-func ensureFindingsDualAgentColumns(db *gorm.DB) {
-	if db == nil {
-		return
-	}
-	cols := []struct {
-		name string
-		ddl  string
-	}{
-		{"verification_status", "ALTER TABLE findings ADD COLUMN verification_status VARCHAR(50) NULL DEFAULT 'confirmed'"},
-		{"verifier_rationale", "ALTER TABLE findings ADD COLUMN verifier_rationale TEXT NULL"},
-		{"dual_agent_consensus", "ALTER TABLE findings ADD COLUMN dual_agent_consensus TINYINT(1) NOT NULL DEFAULT 0"},
-	}
-	for _, c := range cols {
-		if !db.Migrator().HasColumn("findings", c.name) {
-			if err := db.Exec(c.ddl).Error; err != nil {
-				log.Printf("[DATABASE] Warning adding column findings.%s: %v", c.name, err)
-			}
-		}
-	}
-}
-
+// InitRedis initializes the Redis client if reachable.
 func InitRedis(cfg *config.Config) (*redis.Client, error) {
 	rdb := redis.NewClient(&redis.Options{
 		Addr:     fmt.Sprintf("%s:%s", cfg.RedisHost, cfg.RedisPort),
