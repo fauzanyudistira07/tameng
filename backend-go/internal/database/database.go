@@ -51,8 +51,30 @@ func InitDatabase(cfg *config.Config) (*gorm.DB, error) {
 	}
 
 	DB = db
+	ensureFindingsDualAgentColumns(DB)
 	log.Printf("[DATABASE] Successfully connected to MySQL at %s:%s/%s", cfg.DBHost, cfg.DBPort, cfg.DBName)
 	return DB, nil
+}
+
+func ensureFindingsDualAgentColumns(db *gorm.DB) {
+	if db == nil {
+		return
+	}
+	cols := []struct {
+		name string
+		ddl  string
+	}{
+		{"verification_status", "ALTER TABLE findings ADD COLUMN verification_status VARCHAR(50) NULL DEFAULT 'confirmed'"},
+		{"verifier_rationale", "ALTER TABLE findings ADD COLUMN verifier_rationale TEXT NULL"},
+		{"dual_agent_consensus", "ALTER TABLE findings ADD COLUMN dual_agent_consensus TINYINT(1) NOT NULL DEFAULT 0"},
+	}
+	for _, c := range cols {
+		if !db.Migrator().HasColumn("findings", c.name) {
+			if err := db.Exec(c.ddl).Error; err != nil {
+				log.Printf("[DATABASE] Warning adding column findings.%s: %v", c.name, err)
+			}
+		}
+	}
 }
 
 func InitRedis(cfg *config.Config) (*redis.Client, error) {

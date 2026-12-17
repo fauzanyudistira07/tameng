@@ -140,6 +140,7 @@ func (h *GitWebhookHandler) Handle(c *gin.Context) {
 	var firstUser models.User
 	h.db.First(&firstUser)
 
+	validUntil := now.Add(30 * 24 * time.Hour)
 	auth := models.Authorization{
 		Code:                 authCode,
 		ProjectID:            repo.ProjectID,
@@ -149,6 +150,7 @@ func (h *GitWebhookHandler) Handle(c *gin.Context) {
 		ApprovedBy:           &firstUser.ID,
 		Status:               "active",
 		ValidFrom:            now,
+		ValidUntil:           &validUntil,
 		MaxConcurrency:       1,
 		RateLimitPerMinute:   60,
 		AllowedEngines:       profile.EngineKeys,
@@ -157,7 +159,10 @@ func (h *GitWebhookHandler) Handle(c *gin.Context) {
 		CreatedAt:            now,
 		UpdatedAt:            now,
 	}
-	h.db.Create(&auth)
+	if err := h.db.Create(&auth).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal membuat otorisasi webhook."})
+		return
+	}
 
 	// 5. Scan Job
 	var engineKeys []string

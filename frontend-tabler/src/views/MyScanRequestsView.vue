@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { apiFetch } from '../services/api'
 import { useAuth } from '../composables/useAuth'
 import { getFailureExplanation } from '../services/failureExplainer'
+import DiffCodeBlock from '../components/DiffCodeBlock.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -3261,7 +3262,7 @@ onUnmounted(() => {
                               <span>{{ copiedPatch ? 'Tersalin!' : 'Salin Patch' }}</span>
                             </button>
                           </div>
-                          <pre class="bg-dark text-light p-3 rounded font-monospace small mb-0 overflow-auto border border-secondary" style="max-height: 280px; line-height: 1.45;"><code>{{ aiRemediationData.code_diff || aiRemediationData.secure_code }}</code></pre>
+                          <DiffCodeBlock :code="aiRemediationData.code_diff || aiRemediationData.secure_code" />
                         </div>
 
                         <!-- Mitigation Checklist -->

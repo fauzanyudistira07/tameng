@@ -292,6 +292,7 @@ func (h *RepositoryHandler) Scan(c *gin.Context) {
 	})
 	notes := "Pemindaian instan dari Manajemen Repositori."
 
+	validUntil := now.Add(30 * 24 * time.Hour)
 	auth := models.Authorization{
 		Code:                 authCode,
 		ProjectID:            repo.ProjectID,
@@ -301,6 +302,7 @@ func (h *RepositoryHandler) Scan(c *gin.Context) {
 		ApprovedBy:           &user.ID,
 		Status:               "active",
 		ValidFrom:            now.Add(-1 * time.Minute),
+		ValidUntil:           &validUntil,
 		MaxConcurrency:       1,
 		RateLimitPerMinute:   60,
 		AllowedEngines:       profile.EngineKeys,
@@ -311,7 +313,10 @@ func (h *RepositoryHandler) Scan(c *gin.Context) {
 		CreatedAt:            now,
 		UpdatedAt:            now,
 	}
-	h.db.Create(&auth)
+	if err := h.db.Create(&auth).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal menyimpan otorisasi scan repositori."})
+		return
+	}
 
 	// 4. Create ScanJob
 	jobCode := fmt.Sprintf("SCAN-%s-REP-%04X", now.Format("20060102150405"), rand.Intn(0xFFFF))

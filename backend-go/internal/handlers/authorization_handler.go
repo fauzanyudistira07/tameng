@@ -118,6 +118,10 @@ func (h *AuthorizationHandler) Store(c *gin.Context) {
 	if req.ValidFrom != nil {
 		validFrom = *req.ValidFrom
 	}
+	if req.ValidUntil == nil {
+		defaultUntil := validFrom.Add(30 * 24 * time.Hour)
+		req.ValidUntil = &defaultUntil
+	}
 
 	concurrency := req.MaxConcurrency
 	if concurrency == 0 {

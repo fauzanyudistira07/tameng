@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -75,7 +76,16 @@ func (s *AiRemediationService) GenerateGuidance(finding *models.Finding) (*AiRem
 		if err == nil && cached != "" {
 			var res AiRemediationResult
 			if err := json.Unmarshal([]byte(cached), &res); err == nil && res.Summary != "" {
-				// Always hydrate latest Dual-Agent verification metadata from DB finding
+				// Always sanitize cached diff output and hydrate latest Dual-Agent verification metadata from DB finding
+				vuln := ""
+				if res.VulnerableCode != nil {
+					vuln = *res.VulnerableCode
+				}
+				sec := ""
+				if res.SecureCode != nil {
+					sec = *res.SecureCode
+				}
+				res.CodeDiff = sanitizeCodeDiff(res.CodeDiff, vuln, sec)
 				if finding.VerificationStatus != nil && *finding.VerificationStatus != "" {
 					res.VerificationStatus = *finding.VerificationStatus
 				} else if res.VerificationStatus == "" {
@@ -314,7 +324,7 @@ Kembalikan respon HANYA dalam format JSON valid (Bahasa Indonesia teknis yang fo
   "business_impact": "Dampak terhadap bisnis, data sensitif, reputasi, atau kepatuhan regulasi (misal UU PDP / ISO 27001 / PCI-DSS)",
   "vulnerable_code": "Snippet kode atau konfigurasi yang rentan",
   "secure_code": "Snippet kode perbaikan yang aman dan siap diimplementasikan",
-  "code_diff": "Perbandingan jelas kode sebelum dan sesudah perbaikan",
+  "code_diff": "Perbandingan kode sebelum (-) dan sesudah (+) perbaikan yang bersih tanpa header hunk git (@@ ... @@)",
   "mitigation_checklist": [
     "Langkah perbaikan 1 yang spesifik",
     "Langkah perbaikan 2",
@@ -341,9 +351,7 @@ func (s *AiRemediationService) formatLlmResult(finding *models.Finding, parsed m
 	verificationCommand, _ := parsed["verification_command"].(string)
 	defenseInDepth, _ := parsed["defense_in_depth"].(string)
 
-	if codeDiff == "" && (vulnerableCode != "" || secureCode != "") {
-		codeDiff = fmt.Sprintf("--- KONDISI RENTAN:\n%s\n\n+++ SOLUSI PERBAIKAN AMAN:\n%s", vulnerableCode, secureCode)
-	}
+	codeDiff = sanitizeCodeDiff(codeDiff, vulnerableCode, secureCode)
 
 	var checklist []string
 	if list, ok := parsed["mitigation_checklist"].([]interface{}); ok {
@@ -634,6 +642,39 @@ func (s *AiRemediationService) generateAdvancedHeuristic(finding *models.Finding
 		IsLiveLLM:  false,
 		Disclaimer: "TAMENG Cyber Intelligence: Analisis keamanan otomatis berstandar OWASP & CIS Benchmarks. Selalu tinjau arsitektur aplikasi dan jalankan testing sebelum deploy ke production.",
 	}
+}
+
+var (
+	hunkHeaderLinePattern = regexp.MustCompile(`^@@.*@@.*$`)
+	gitIndexLinePattern   = regexp.MustCompile(`^(diff --git\s|index\s+[0-9a-f]+\.\.[0-9a-f]+)`)
+)
+
+func sanitizeCodeDiff(rawDiff, vulnerableCode, secureCode string) string {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(rawDiff, "\r\n", "\n"))
+	if trimmed == "" {
+		if strings.TrimSpace(vulnerableCode) == "" && strings.TrimSpace(secureCode) == "" {
+			return ""
+		}
+		return fmt.Sprintf("--- SEBELUM (RENTAN):\n%s\n\n+++ SESUDAH (AMAN):\n%s", vulnerableCode, secureCode)
+	}
+
+	var out []string
+	for _, line := range strings.Split(trimmed, "\n") {
+		t := strings.TrimSpace(line)
+		if hunkHeaderLinePattern.MatchString(t) || gitIndexLinePattern.MatchString(t) {
+			continue
+		}
+		if strings.HasPrefix(t, "--- ") && (strings.EqualFold(t, "--- VULNERABLE") || strings.HasPrefix(t, "--- a/")) {
+			out = append(out, "--- SEBELUM (RENTAN)")
+			continue
+		}
+		if strings.HasPrefix(t, "+++ ") && (strings.EqualFold(t, "+++ SECURE") || strings.HasPrefix(t, "+++ b/")) {
+			out = append(out, "+++ SESUDAH (AMAN)")
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 func (s *AiRemediationService) defaultCvss(severity string) float64 {

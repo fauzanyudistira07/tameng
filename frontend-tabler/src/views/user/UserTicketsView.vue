@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { apiFetch } from '../../services/api'
 import { useAuth } from '../../composables/useAuth'
+import DiffCodeBlock from '../../components/DiffCodeBlock.vue'
 
 const route = useRoute()
 const { currentUser, assignedProjects } = useAuth()
@@ -1046,7 +1047,7 @@ function formatDate(d?: string) {
                     </button>
                   </div>
                   <div class="card-body p-0">
-                    <pre class="m-0 p-3 bg-dark text-light font-monospace small" style="white-space: pre-wrap; line-height: 1.5;"><code>{{ aiRemediationData.code_diff || 'Tidak ada unified diff khusus untuk temuan ini.' }}</code></pre>
+                    <DiffCodeBlock :code="aiRemediationData.code_diff" max-height="320px" />
                   </div>
                 </div>
               </div>

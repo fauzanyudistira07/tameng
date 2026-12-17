@@ -394,6 +394,7 @@ func (r *Runner) processJob(jobID uint64) {
 
 		outDir := fmt.Sprintf("%s/%d/%s", r.engineOutputRoot(), job.ID, engineKey)
 		_ = os.MkdirAll(outDir, 0777)
+		_ = os.Chmod(outDir, 0777)
 
 		exitCode, outputData, runErr := r.executeDockerEngine(engineKey, workspacePath, outDir, &job)
 
@@ -964,6 +965,7 @@ func (r *Runner) executeDockerEngine(engineKey, workspacePath, outDir string, jo
 		)
 
 	case "zap":
+		validExitCodes = map[int]bool{0: true, 1: true, 2: true, 3: true}
 		targetURL := resolveTargetURL("http://localhost")
 		cmd = exec.CommandContext(ctx, dockerBin, "run", "--rm",
 			"--cpus=1.5", "-m=2048m",

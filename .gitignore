@@ -12,12 +12,10 @@ backend-go/.env.production
 
 # Dependencies
 node_modules/
-frontend/node_modules/
 frontend-tabler/node_modules/
 
 # Frontend builds
-frontend/dist/
-frontend/.vite/
+frontend-tabler/dist/
 frontend-tabler/.vite/
 
 # Golang Binaries & Build artifacts

@@ -529,10 +529,8 @@ func (h *ScanJobHandler) StoreMyScanRequest(c *gin.Context) {
 		"project":      gin.H{"id": project.ID, "code": project.Code},
 	})
 
-	var approvedBy *uint64
-	if isAdmin {
-		approvedBy = &user.ID
-	}
+	approvedBy := &user.ID
+	validUntil := now.Add(30 * 24 * time.Hour)
 
 	auth := models.Authorization{
 		Code:                 authCode,
@@ -544,6 +542,7 @@ func (h *ScanJobHandler) StoreMyScanRequest(c *gin.Context) {
 		ApprovedBy:           approvedBy,
 		Status:               authStatus,
 		ValidFrom:            now,
+		ValidUntil:           &validUntil,
 		MaxConcurrency:       1,
 		RateLimitPerMinute:   60,
 		AllowedEngines:       profile.EngineKeys,
@@ -553,7 +552,10 @@ func (h *ScanJobHandler) StoreMyScanRequest(c *gin.Context) {
 		CreatedAt:            now,
 		UpdatedAt:            now,
 	}
-	h.db.Create(&auth)
+	if err := h.db.Create(&auth).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal membuat otorisasi scan: " + err.Error()})
+		return
+	}
 
 	// 6. ScanJob
 	jobStatus := "pending_approval"
@@ -589,7 +591,10 @@ func (h *ScanJobHandler) StoreMyScanRequest(c *gin.Context) {
 	if isAdmin {
 		scanJob.QueuedAt = &now
 	}
-	h.db.Create(&scanJob)
+	if err := h.db.Create(&scanJob).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal membuat pekerjaan scan: " + err.Error()})
+		return
+	}
 
 	if isAdmin {
 		_ = services.DispatchRunScanJob(h.db, scanJob.ID, user.ID)
